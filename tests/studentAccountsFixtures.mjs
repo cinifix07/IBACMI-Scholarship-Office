@@ -3,8 +3,9 @@ import { v } from 'convex/values'
 import { fixture, handlers as billing } from './billingFixtures.mjs'
 import { studentAccountView } from '../convex/studentAccountRules.js'
 import { hashPassword, verifyPassword } from '../convex/passwords.js'
+import { isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber } from '../convex/phoneNumbers.js'
 const source = fs.readFileSync(new URL('../convex/adminAuth.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/export /g, '')
-export const handlers = new Function('v', 'query', 'mutation', 'internalMutation', 'internalQuery', 'action', 'internal', 'requireAdmin', 'studentAccountView', 'archiveRecord', 'hashPassword', 'verifyPassword', source + ';return {listStudentAccounts,updateStudentAccount,deleteStudentAccount};')(v, x => x, x => x, x => x, x => x, x => x, {}, billing.requireAdmin, studentAccountView, async (ctx, value) => ctx.db.insert('archive', value), hashPassword, verifyPassword)
+export const handlers = new Function('v', 'query', 'mutation', 'internalMutation', 'internalQuery', 'action', 'internal', 'requireAdmin', 'studentAccountView', 'archiveRecord', 'hashPassword', 'verifyPassword', 'isValidPhilippinePhoneNumber', 'normalizePhilippinePhoneNumber', source + ';return {listStudentAccounts,updateStudentAccount,deleteStudentAccount};')(v, x => x, x => x, x => x, x => x, x => x, {}, billing.requireAdmin, studentAccountView, async (ctx, value) => ctx.db.insert('archive', value), hashPassword, verifyPassword, isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber)
 export function accountsFixture() {
   const data = fixture(0)
   data.tables.archive = []

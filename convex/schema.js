@@ -85,6 +85,8 @@ export default defineSchema({
   }).index('by_token', ['token']),
   loginThrottles: defineTable({ key: v.string(), attempts: v.number(), windowStartedAt: v.number(), blockedUntil: v.optional(v.number()) })
     .index('by_key', ['key']),
+  registrationOtps: defineTable({ schoolId: v.string(), email: v.string(), phoneNumber: v.string(), otpHash: v.string(), expiresAt: v.number(), attempts: v.number(), lastSentAt: v.number(), windowStartedAt: v.number(), requests: v.number(), updatedAt: v.number() })
+    .index('by_school_id', ['schoolId']),
 
   supportSettings: defineTable({
     key: v.string(),

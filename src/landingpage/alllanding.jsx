@@ -228,6 +228,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(initialSignIn)
   const [loginEligibilityNotice, setLoginEligibilityNotice] = useState(null)
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false)
+  const [isPasswordResetSuccessOpen, setIsPasswordResetSuccessOpen] = useState(false)
   const [isSignUpOpen, setIsSignUpOpen] = useState(false)
   const [isPortalPrivacyOpen, setIsPortalPrivacyOpen] = useState(false)
   const [isPortalSubmissionSuccessOpen, setIsPortalSubmissionSuccessOpen] = useState(false)
@@ -271,6 +272,9 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
   const [showSignUpConfirmPassword, setShowSignUpConfirmPassword] = useState(false)
   const [signUpError, setSignUpError] = useState('')
   const [signUpSuccess, setSignUpSuccess] = useState('')
+  const [signUpOtpNotice, setSignUpOtpNotice] = useState('')
+  const [isSignUpOtpRequested, setIsSignUpOtpRequested] = useState(false)
+  const [signUpOtp, setSignUpOtp] = useState('')
   const [registeredStudentAccount, setRegisteredStudentAccount] = useState(null)
 
   const [forgotIdentity, setForgotIdentity] = useState('')
@@ -292,7 +296,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
   const generateApplicantUploadUrl = useMutation(api.applicants.generateUploadUrl)
   const createQuickAction = useMutation(api.quickActions.create)
   const loginAdmin = useMutation(api.adminAuth.login)
-  const registerAdmin = useMutation(api.adminAuth.register)
+  const requestRegistrationOtp = useAction(api.adminAuth.requestRegistrationOtp)
+  const completeRegistrationWithOtp = useMutation(api.adminAuth.completeRegistrationWithOtp)
   const requestPasswordResetOtp = useAction(api.adminAuth.requestPasswordResetOtp)
   const changePasswordWithOtp = useMutation(api.adminAuth.changePasswordWithOtp)
   const allInfoRecords = useQuery(
@@ -372,6 +377,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
 
   const continueToStudentFromRegistration = useCallback(() => {
     setSignUpSuccess('')
+    setSignUpOtpNotice('')
     setRegisteredStudentAccount(null)
     setSignUpEmail('')
     setSignUpSchoolId('')
@@ -1034,6 +1040,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setIsSignUpOpen(true)
     setSignUpError('')
     setSignUpSuccess('')
+    setSignUpOtpNotice('')
     setSignUpEmail(identifierIsEmail ? identifier.toLowerCase() : '')
     setSignUpSchoolId(identifierIsEmail ? '' : identifier)
     setSignUpPassword('')
@@ -1046,6 +1053,9 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setIsSignUpOpen(false)
     setSignUpError('')
     setSignUpSuccess('')
+    setSignUpOtpNotice('')
+    setSignUpOtp('')
+    setIsSignUpOtpRequested(false)
     setSignUpEmail('')
     setSignUpSchoolId('')
     setSignUpPhoneNumber('')
@@ -1059,6 +1069,9 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setIsSignUpOpen(false)
     setSignUpError('')
     setSignUpSuccess('')
+    setSignUpOtpNotice('')
+    setSignUpOtp('')
+    setIsSignUpOtpRequested(false)
     setRegisteredStudentAccount(null)
     setAdminLoginIdentifier(signUpEmail || signUpSchoolId)
     setAdminLoginPassword('')
@@ -1094,6 +1107,12 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setForgotConfirmPassword('')
     setShowForgotPassword(false)
     setShowForgotConfirmPassword(false)
+  }
+
+  const continueToLoginAfterPasswordReset = () => {
+    setIsPasswordResetSuccessOpen(false)
+    setIsAdminLoginOpen(true)
+    setAdminLoginError('')
   }
 
   const goToPreviousPage = () => {
@@ -1192,7 +1211,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
 
       setForgotOtp('')
       setIsOtpRequested(true)
-      setForgotPasswordSuccess(result.message || 'Check your registered phone for the verification code.')
+      setForgotPasswordSuccess(result.message || 'Check your registered email for the verification code.')
       window.requestAnimationFrame(() => forgotOtpInputRef.current?.focus())
     } catch (error) {
       setForgotPasswordError(
@@ -1274,16 +1293,10 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
         return
       }
 
-      setForgotPasswordSuccess(result.message || 'Password changed successfully.')
-      setForgotOtp('')
-      setForgotNewPassword('')
-      setForgotConfirmPassword('')
-      setShowForgotPassword(false)
-      setShowForgotConfirmPassword(false)
-      setIsOtpRequested(false)
-
       setAdminLoginIdentifier(email || schoolId)
       setAdminLoginPassword('')
+      closeForgotPassword()
+      setIsPasswordResetSuccessOpen(true)
     } catch (error) {
       setForgotPasswordError(
         userErrorMessage(error, 'Unable to change password right now.', 'landingpage.alllanding'),
@@ -1433,18 +1446,27 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       return
     }
 
+    if (isSignUpOtpRequested && !/^\d{6}$/.test(signUpOtp.trim())) {
+      setSignUpError('Enter the 6-digit verification code sent to your email.')
+      return
+    }
+
     setIsRegisteringAccount(true)
 
     try {
-      const result = await registerAdmin({
-        email,
-        schoolId,
-        phoneNumber,
-        password,
-      })
+      const result = isSignUpOtpRequested
+        ? await completeRegistrationWithOtp({ email, schoolId, phoneNumber, password, otp: signUpOtp })
+        : await requestRegistrationOtp({ email, schoolId, phoneNumber })
 
       if (!result.success) {
-        setSignUpError('Dili makompleto ang pagrehistro gamit niini nga mga detalye. Palihog i-check ang imong impormasyon, pag-login o gamita ang Forgot Password kung naa na kay account, o kontaka ang Scholarship Office.')
+        setSignUpError(result.message || 'Unable to complete registration. Please check your details and try again.')
+        return
+      }
+
+      if (!isSignUpOtpRequested) {
+        setIsSignUpOtpRequested(true)
+        setSignUpOtp('')
+        setSignUpOtpNotice(result.message || 'A verification code was sent to your email. It expires in 10 minutes.')
         return
       }
 
@@ -1456,10 +1478,35 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       setSignUpPhoneNumber('')
       setSignUpPassword('')
       setSignUpConfirmPassword('')
+      setSignUpOtp('')
+      setIsSignUpOtpRequested(false)
       setShowSignUpPassword(false)
       setShowSignUpConfirmPassword(false)
     } catch {
       setSignUpError('Dili makompleto ang pagrehistro karon. Palihog sulayi pag-usab o kontaka ang Scholarship Office.')
+    } finally {
+      setIsRegisteringAccount(false)
+    }
+  }
+
+  const handleResendSignUpOtp = async () => {
+    setSignUpError('')
+    setSignUpOtpNotice('')
+    setIsRegisteringAccount(true)
+    try {
+      const result = await requestRegistrationOtp({
+        email: signUpEmail.trim().toLowerCase(),
+        schoolId: signUpSchoolId.trim(),
+        phoneNumber: normalizePhoneNumber(signUpPhoneNumber),
+      })
+      if (!result.success) {
+        setSignUpError(result.message || 'Unable to resend the verification code right now.')
+        return
+      }
+      setSignUpOtp('')
+      setSignUpOtpNotice(result.message || 'A new verification code was sent to your email.')
+    } catch {
+      setSignUpError('Unable to resend the verification code right now. Please try again later.')
     } finally {
       setIsRegisteringAccount(false)
     }
@@ -2957,7 +3004,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                   required
                   type="email"
                   value={signUpEmail}
-                  onChange={(event) => setSignUpEmail(event.target.value)}
+                  onChange={(event) => { setSignUpEmail(event.target.value); setIsSignUpOtpRequested(false); setSignUpOtp(''); setSignUpOtpNotice('') }}
                 />
               </label>
 
@@ -2973,7 +3020,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                   maxLength={30}
                   pattern="[A-Za-z0-9-]{4,30}"
                   value={signUpSchoolId}
-                  onChange={(event) => setSignUpSchoolId(event.target.value)}
+                  onChange={(event) => { setSignUpSchoolId(event.target.value); setIsSignUpOtpRequested(false); setSignUpOtp(''); setSignUpOtpNotice('') }}
                 />
               </label>
 
@@ -2988,7 +3035,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                   required
                   type="tel"
                   value={signUpPhoneNumber}
-                  onChange={(event) => setSignUpPhoneNumber(sanitizePhoneNumberInput(event.target.value))}
+                  onChange={(event) => { setSignUpPhoneNumber(sanitizePhoneNumberInput(event.target.value)); setIsSignUpOtpRequested(false); setSignUpOtp(''); setSignUpOtpNotice('') }}
                 />
               </label>
 
@@ -3049,6 +3096,27 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                 </p>
               </div>
 
+              {isSignUpOtpRequested && <label className="form-field auth-full-field">
+                <span>Email verification code</span>
+                <input
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  name="signUpOtp"
+                  placeholder="Enter 6-digit code"
+                  required
+                  type="text"
+                  maxLength={6}
+                  pattern="[0-9]{6}"
+                  value={signUpOtp}
+                  onChange={(event) => setSignUpOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  aria-describedby="signup-otp-help"
+                />
+                <small id="signup-otp-help">Check your inbox and spam folder. The code expires in 10 minutes.</small>
+                <button className="button button--secondary" disabled={isRegisteringAccount} onClick={handleResendSignUpOtp} type="button">
+                  Resend code
+                </button>
+              </label>}
+
               {signUpError && <>
                 <p className="form-error auth-full-field" role="alert" lang="ceb">{signUpError}</p>
                 <div className="registration-help auth-full-field" lang="ceb">
@@ -3057,6 +3125,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                   <p>Kung nakarehistro na: Naa na kay account nga nakarehistro niini nga Student ID. Palihog pag-login o gamita ang Forgot Password.</p>
                 </div>
               </>}
+              {signUpOtpNotice && <p className="form-success auth-full-field" role="status">{signUpOtpNotice}</p>}
               {signUpSuccess && <p className="form-success auth-full-field">{signUpSuccess}</p>}
             </div>
 
@@ -3071,7 +3140,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
               </button>
 
               <button className="button" disabled={isRegisteringAccount} type="submit">
-                {isRegisteringAccount ? <IBACMILoader variant="inline" message="Creating your student account…" /> : 'Register Now'}
+                {isRegisteringAccount ? <IBACMILoader variant="inline" message={isSignUpOtpRequested ? 'Verifying code…' : 'Sending verification code…'} /> : isSignUpOtpRequested ? 'Verify & Create Account' : 'Send Verification Code'}
               </button>
             </div>
           </form>
@@ -3105,6 +3174,39 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
             <div className="modal-actions modal-actions--single">
               <button className="button" onClick={continueToStudentFromRegistration} type="button">
                 Continue
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {isPasswordResetSuccessOpen && (
+        <div
+          aria-labelledby="password-reset-success-title"
+          aria-modal="true"
+          className="modal-overlay"
+          role="dialog"
+        >
+          <button
+            aria-label="Continue to login"
+            className="modal-backdrop-button"
+            onClick={continueToLoginAfterPasswordReset}
+            type="button"
+          />
+
+          <section className="modal-card modal-card--success auth-modal-card">
+            <div className="success-modal-body">
+              <div className="success-icon">
+                <span className="material-symbols-outlined">check_circle</span>
+              </div>
+
+              <h3 id="password-reset-success-title">Password Changed Successfully</h3>
+              <p>Your password has been updated. You can now sign in with your new password.</p>
+            </div>
+
+            <div className="modal-actions modal-actions--single">
+              <button className="button" onClick={continueToLoginAfterPasswordReset} type="button">
+                Go to Login
               </button>
             </div>
           </section>
@@ -3146,8 +3248,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
               <p className="modal-kicker">Account Recovery</p>
               <h3 id="forgot-password-title">Forgot Password</h3>
               <p>
-                Verify your email or School ID with your registered phone number before changing
-                your password.
+                Verify your email or School ID and registered phone number before we email a
+                password reset code to the address on your account.
               </p>
             </div>
 

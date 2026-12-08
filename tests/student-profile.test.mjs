@@ -25,7 +25,16 @@ test('existing login and new registration issue sessions that can complete the p
     data.account.password = 'TestPassword1!'
     if (mode === 'new') data.tables.admins = data.tables.admins.filter(a => a.role !== 'student')
     const credentials = { schoolId: 'TEST-0001', password: 'TestPassword1!' }
-    const login = mode === 'existing' ? await authHandlers.login.handler(data.ctx, credentials) : await authHandlers.register.handler(data.ctx, { ...credentials, email: 'new@example.invalid', phoneNumber: '09123456789' })
+    let login
+    if (mode === 'existing') {
+      login = await authHandlers.login.handler(data.ctx, credentials)
+    } else {
+      assert.equal(authHandlers.register, undefined, 'There is no public registration mutation that can skip email verification.')
+      const registration = { ...credentials, email: 'new@example.invalid', phoneNumber: '09123456789' }
+      const prepared = await authHandlers.prepareRegistrationOtp.handler(data.ctx, registration)
+      assert.equal(prepared.success, true)
+      login = await authHandlers.completeRegistrationWithOtp.handler(data.ctx, { ...registration, otp: prepared.otp })
+    }
     assert.equal(login.success, true)
     const records = await uploadHandlers.listByStudentId.handler(data.ctx, { sessionToken: login.admin.sessionToken, studentId: credentials.schoolId })
     assert.equal(records.length, 1)

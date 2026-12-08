@@ -6,6 +6,7 @@ import { requireStudentOwnership, requireProfileEditable } from './studentProfil
 import { requireAdmin } from './billing'
 import { studentAccountView } from './studentAccountRules'
 import { hashPassword, verifyPassword } from './passwords'
+import { isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber } from './phoneNumbers'
 
 async function logActivity(ctx, log) {
   await ctx.db.insert('activityLogs', {
@@ -16,13 +17,11 @@ async function logActivity(ctx, log) {
 }
 
 function normalizePhoneNumber(phoneNumber) {
-  return phoneNumber.replace(/[\s-]/g, '').trim()
+  return normalizePhilippinePhoneNumber(phoneNumber)
 }
 
 function isValidPhoneNumber(phoneNumber) {
-  const normalizedPhone = normalizePhoneNumber(phoneNumber)
-
-  return /^09\d{9}$/.test(normalizedPhone) || /^\+639\d{9}$/.test(normalizedPhone)
+  return isValidPhilippinePhoneNumber(phoneNumber)
 }
 
 function meetsRecoveryPasswordRules(password) {
@@ -330,43 +329,22 @@ export const login = mutation({
   },
 })
 
-export const register = mutation({
+export const prepareRegistrationOtp = internalMutation({
   args: {
     email: v.string(),
     schoolId: v.string(),
     phoneNumber: v.string(),
-    password: v.string(),
   },
   handler: async (ctx, args) => {
     const email = args.email.trim().toLowerCase()
     const schoolId = args.schoolId.trim()
     const phoneNumber = normalizePhoneNumber(args.phoneNumber)
-    const password = args.password.trim()
 
-    if (!email || !schoolId || !phoneNumber || !password) {
-      return {
-        success: false,
-        message: 'Email, School ID, phone number, and password are required.',
-      }
+    if (!/^\S+@\S+\.\S{2,}$/.test(email) || email.length > 254 || !/^[A-Za-z0-9-]{4,30}$/.test(schoolId) || args.phoneNumber.length > 20) {
+      return { success: false }
     }
 
-    if (!/^\S+@\S+\.\S{2,}$/.test(email) || email.length > 254 || !/^[A-Za-z0-9-]{4,30}$/.test(schoolId) || password.length > 256) {
-      return { success: false, message: 'Check the email, School ID, and password length.' }
-    }
-
-    if (!isValidPhoneNumber(phoneNumber)) {
-      return {
-        success: false,
-        message: 'Please enter a valid phone number. Example: 09123456789 or +639123456789.',
-      }
-    }
-
-    if (!meetsRecoveryPasswordRules(password)) {
-      return {
-        success: false,
-        message: 'Use at least 8 characters, including a letter, a number, and a special character.',
-      }
-    }
+    if (!isValidPhoneNumber(phoneNumber)) return { success: false }
 
     // Perform all identity checks in this mutation so duplicate checks and insertion
     // share a transaction. Never disclose which identity check failed publicly.
@@ -385,60 +363,114 @@ export const register = mutation({
         .first(),
     ])
 
+    const now = Date.now()
+    if (!matchingStudentRecord || existingEmail || existingSchoolId) return { success: false }
+
+    const existingOtp = await ctx.db.query('registrationOtps').withIndex('by_school_id', q => q.eq('schoolId', schoolId)).first()
+    if (existingOtp?.lastSentAt && now - existingOtp.lastSentAt < 60000) return { success: false, rateLimited: true }
+    const withinHourlyWindow = existingOtp?.windowStartedAt && now - existingOtp.windowStartedAt < 60 * 60 * 1000
+    if (withinHourlyWindow && existingOtp.requests >= 5) return { success: false, rateLimited: true }
+
+    const otp = generateOtp()
+    const values = {
+      schoolId, email, phoneNumber, otpHash: await hashOtp(otp),
+      expiresAt: now + 10 * 60 * 1000, attempts: 0, lastSentAt: now,
+      windowStartedAt: withinHourlyWindow ? existingOtp.windowStartedAt : now,
+      requests: withinHourlyWindow ? existingOtp.requests + 1 : 1, updatedAt: now,
+    }
+    if (existingOtp) await ctx.db.patch(existingOtp._id, values)
+    else await ctx.db.insert('registrationOtps', values)
+    return { success: true, email, otp, schoolId }
+  },
+})
+
+export const clearRegistrationOtp = internalMutation({
+  args: { schoolId: v.string() },
+  handler: async (ctx, { schoolId }) => {
+    const entry = await ctx.db.query('registrationOtps').withIndex('by_school_id', q => q.eq('schoolId', schoolId)).first()
+    if (entry) await ctx.db.delete(entry._id)
+  },
+})
+
+export const requestRegistrationOtp = action({
+  args: { email: v.string(), schoolId: v.string(), phoneNumber: v.string() },
+  handler: async (ctx, args) => {
+    const deliveryUrl = globalThis.process?.env.OTP_DELIVERY_URL
+    const deliverySecret = globalThis.process?.env.OTP_DELIVERY_SECRET
+    let parsedUrl
+    try { parsedUrl = new URL(deliveryUrl) } catch { parsedUrl = null }
+    if (!parsedUrl || parsedUrl.protocol !== 'https:' || !deliverySecret) {
+      return { success: false, message: 'Email verification is temporarily unavailable. Please contact the IBACMI Scholarship Office.' }
+    }
+    const prepared = await ctx.runMutation(internal.adminAuth.prepareRegistrationOtp, args)
+    if (!prepared.success) {
+      return { success: false, rateLimited: prepared.rateLimited, message: prepared.rateLimited ? 'Please wait before requesting another code.' : 'Dili makompleto ang pagrehistro gamit niini nga mga detalye. Palihog i-check ang imong impormasyon, pag-login o gamita ang Forgot Password kung naa na kay account, o kontaka ang Scholarship Office.' }
+    }
+    try {
+      const response = await fetch(parsedUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deliverySecret}` },
+        body: JSON.stringify({
+          to: prepared.email,
+          subject: 'Your IBACMI Scholarship Office account verification code',
+          message: `Your IBACMI Scholarship Office account verification code is ${prepared.otp}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
+          secret: deliverySecret,
+        }),
+        signal: AbortSignal.timeout(8000),
+      })
+      const deliveryResult = await response.json().catch(() => null)
+      if (!response.ok || deliveryResult?.success !== true) throw new Error('OTP email delivery failed.')
+    } catch {
+      await ctx.runMutation(internal.adminAuth.clearRegistrationOtp, { schoolId: prepared.schoolId })
+      return { success: false, message: 'Unable to deliver the verification code right now. Please try again later or contact the IBACMI Scholarship Office.' }
+    }
+    return { success: true, message: 'A verification code was sent to your email. It expires in 10 minutes.' }
+  },
+})
+
+export const completeRegistrationWithOtp = mutation({
+  args: { email: v.string(), schoolId: v.string(), phoneNumber: v.string(), password: v.string(), otp: v.string() },
+  handler: async (ctx, args) => {
+    const email = args.email.trim().toLowerCase()
+    const schoolId = args.schoolId.trim()
+    const phoneNumber = normalizePhoneNumber(args.phoneNumber)
+    const password = args.password
+    const otp = args.otp.trim()
+    if (!/^\S+@\S+\.\S{2,}$/.test(email) || email.length > 254 || !/^[A-Za-z0-9-]{4,30}$/.test(schoolId) || args.phoneNumber.length > 20 || password.length > 256 || !/^\d{6}$/.test(otp) || !isValidPhoneNumber(phoneNumber) || !meetsRecoveryPasswordRules(password)) {
+      return { success: false, message: 'Check your information and try again.' }
+    }
+
+    const otpEntry = await ctx.db.query('registrationOtps').withIndex('by_school_id', q => q.eq('schoolId', schoolId)).first()
+    if (!otpEntry || otpEntry.email !== email || otpEntry.phoneNumber !== phoneNumber || otpEntry.expiresAt < Date.now() || otpEntry.attempts >= 5) {
+      return { success: false, message: 'Verification code is invalid or expired. Request a new code and try again.' }
+    }
+    if (await hashOtp(otp) !== otpEntry.otpHash) {
+      const attempts = otpEntry.attempts + 1
+      if (attempts >= 5) await ctx.db.delete(otpEntry._id)
+      else await ctx.db.patch(otpEntry._id, { attempts, updatedAt: Date.now() })
+      return { success: false, message: 'Verification code is invalid or expired. Request a new code and try again.' }
+    }
+
+    const [matchingStudentRecord, existingEmail, existingSchoolId] = await Promise.all([
+      ctx.db.query('allinfo').withIndex('by_student_id', q => q.eq('studentId', schoolId)).first(),
+      ctx.db.query('admins').withIndex('by_email', q => q.eq('email', email)).first(),
+      ctx.db.query('admins').withIndex('by_school_id', q => q.eq('schoolId', schoolId)).first(),
+    ])
     if (!matchingStudentRecord || existingEmail || existingSchoolId) {
-      return {
-        success: false,
-        message: 'Dili makompleto ang pagrehistro gamit niini nga mga detalye. Palihog i-check ang imong impormasyon, pag-login o gamita ang Forgot Password kung naa na kay account, o kontaka ang Scholarship Office.',
-      }
+      await ctx.db.delete(otpEntry._id)
+      return { success: false, message: 'Dili makompleto ang pagrehistro gamit niini nga mga detalye. Palihog i-check ang imong impormasyon, pag-login o gamita ang Forgot Password kung naa na kay account, o kontaka ang Scholarship Office.' }
     }
 
     const now = Date.now()
     const adminId = await ctx.db.insert('admins', {
-      email,
-      schoolId,
-      phoneNumber,
-      password: await hashPassword(password),
-      name: email.split('@')[0] || schoolId,
-      role: 'student',
-      status: 'active',
-      createdAt: now,
-      updatedAt: now,
+      email, schoolId, phoneNumber, password: await hashPassword(password),
+      name: email.split('@')[0] || schoolId, role: 'student', status: 'active', createdAt: now, updatedAt: now,
     })
-
+    await ctx.db.delete(otpEntry._id)
     const sessionToken = `${crypto.randomUUID()}${crypto.randomUUID()}`
-    await ctx.db.insert('supportSessions', {
-      token: sessionToken,
-      adminId,
-      role: 'student',
-      createdAt: now,
-      expiresAt: now + 30 * 24 * 60 * 60 * 1000,
-    })
-
-    await logActivity(ctx, {
-      action: 'student_registered',
-      actorRole: 'student',
-      actorId: schoolId,
-      actorName: email,
-      targetType: 'admins',
-      targetId: String(adminId),
-      targetLabel: schoolId,
-      summary: `Student account registered for School ID ${schoolId}.`,
-    })
-
-    return {
-      success: true,
-      admin: {
-        id: adminId,
-        email,
-        schoolId,
-        phoneNumber,
-        currentAddress: '',
-        facebookProfileUrl: '',
-        name: email.split('@')[0] || schoolId,
-        role: 'student',
-        sessionToken,
-      },
-    }
+    await ctx.db.insert('supportSessions', { token: sessionToken, adminId, role: 'student', createdAt: now, expiresAt: now + 30 * 24 * 60 * 60 * 1000 })
+    await logActivity(ctx, { action: 'student_registered', actorRole: 'student', actorId: schoolId, actorName: email, targetType: 'admins', targetId: String(adminId), targetLabel: schoolId, summary: `Student account registered for School ID ${schoolId}.` })
+    return { success: true, admin: { id: adminId, email, schoolId, phoneNumber, currentAddress: '', facebookProfileUrl: '', name: email.split('@')[0] || schoolId, role: 'student', sessionToken } }
   },
 })
 
@@ -461,6 +493,8 @@ export const preparePasswordResetOtp = internalMutation({
 
     if (error || !admin || admin.status !== 'active') return { matched: false }
     if (!admin.phoneNumber || normalizePhoneNumber(admin.phoneNumber) !== phoneNumber) return { matched: false }
+    const registeredEmail = String(admin.email || '').trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(registeredEmail)) return { matched: false }
 
     const now = Date.now()
     if (admin.resetPasswordOtpLastSentAt && now - admin.resetPasswordOtpLastSentAt < 60000) {
@@ -484,7 +518,7 @@ export const preparePasswordResetOtp = internalMutation({
       updatedAt: now,
     })
 
-    return { matched: true, adminId: admin._id, phoneNumber, otp }
+    return { matched: true, adminId: admin._id, email: registeredEmail, otp }
   },
 })
 
@@ -518,19 +552,22 @@ export const requestPasswordResetOtp = action({
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deliverySecret}` },
           body: JSON.stringify({
-            to: prepared.phoneNumber,
-            message: `Your IBACMI Scholarship Office password reset code is ${prepared.otp}. It expires in 10 minutes.`,
+            to: prepared.email,
+            subject: 'Your IBACMI Scholarship Office password reset code',
+            message: `Your IBACMI Scholarship Office password reset code is ${prepared.otp}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
+            secret: deliverySecret,
           }),
           signal: AbortSignal.timeout(8000),
         })
-        if (!response.ok) throw new Error('OTP delivery failed.')
+        const deliveryResult = await response.json().catch(() => null)
+        if (!response.ok || deliveryResult?.success !== true) throw new Error('OTP email delivery failed.')
       } catch {
         await ctx.runMutation(internal.adminAuth.clearPasswordResetOtp, { adminId: prepared.adminId })
         return { success: false, message: 'Unable to deliver the verification code right now. Please contact the IBACMI Scholarship Office.' }
       }
     }
 
-    return { success: true, message: 'If the account details match, a verification code has been sent to the registered phone number. It expires in 10 minutes.' }
+    return { success: true, message: 'If the account details match, a verification code has been sent to the registered email address. It expires in 10 minutes.' }
   },
 })
 

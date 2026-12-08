@@ -3,6 +3,7 @@ import { v } from 'convex/values'
 import { fixture } from './billingFixtures.mjs'
 import * as rules from '../convex/studentProfileRules.js'
 import { hashPassword, verifyPassword } from '../convex/passwords.js'
+import { isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber } from '../convex/phoneNumbers.js'
 const read = name => fs.readFileSync(new URL(`../convex/${name}.js`, import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/export /g, '')
 const auth = new Function(...Object.keys(rules), read('studentProfileAuth') + ';return {requireStudent,requireStudentOwnership,requireProfileEditable,requireSchoolIdUpload,profileSubmissionState};')(...Object.values(rules))
 const uploadSource = read('allinfo')
@@ -10,13 +11,14 @@ const uploadHelpers = new Function(uploadSource.slice(uploadSource.indexOf('func
 const inject = { ...rules, ...auth, ...uploadHelpers }
 export const profileHandlers = new Function('v', 'mutation', 'query', ...Object.keys(inject), read('studentProfile') + ';return {get,save,loadStudentProfile,checkUploadAccess};')(v, x => x, x => x, ...Object.values(inject))
 export const profileAuth = auth
-export const authHandlers = new Function('v', 'mutation', 'query', 'internalMutation', 'internalQuery', 'action', 'internal', 'hashPassword', 'verifyPassword', ...Object.keys(auth), read('adminAuth') + ';return {login,register,updateStudentPhoneNumber,updateStudentCurrentAddress,updateStudentFacebookProfile};')(v, x => x, x => x, x => x, x => x, x => x, {}, hashPassword, verifyPassword, ...Object.values(auth))
+export const authHandlers = new Function('v', 'mutation', 'query', 'internalMutation', 'internalQuery', 'action', 'internal', 'hashPassword', 'verifyPassword', 'isValidPhilippinePhoneNumber', 'normalizePhilippinePhoneNumber', ...Object.keys(auth), read('adminAuth') + ';return {login,prepareRegistrationOtp,completeRegistrationWithOtp,updateStudentPhoneNumber,updateStudentCurrentAddress,updateStudentFacebookProfile};')(v, x => x, x => x, x => x, x => x, x => x, {}, hashPassword, verifyPassword, isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber, ...Object.values(auth))
 export const uploadHandlers = new Function('v', 'mutation', 'query', 'internalQuery', 'internalMutation', 'action', 'internal', ...Object.keys(auth), read('allinfo') + ';return {saveStudentIdUploads,listByStudentId};')(v, x => x, x => x, x => x, x => x, x => x, {}, ...Object.values(auth))
 export function studentFixture() {
   const data = fixture(1)
   data.tables.studentProfileSubmissions = []
   data.tables.loginThrottles = []
-  data.ctx.db.delete = async id => { data.tables.loginThrottles = data.tables.loginThrottles.filter(row => row._id !== id) }
+  data.tables.registrationOtps = []
+  data.ctx.db.delete = async id => { for (const table of Object.values(data.tables)) { const index = table.findIndex(row => row._id === id); if (index >= 0) { table.splice(index, 1); return } } }
   data.tables.allinfo[0].frontIdUrl = 'https://drive.google.com/test-only-school-id'
   const account = { _id: 'student-account', schoolId: 'TEST-0001', email: 'login@example.invalid', role: 'student', status: 'active', phoneNumber: '09123456789', currentAddress: 'Purok 1, Barangay Test, Test City', facebookProfileUrl: '' }
   data.tables.admins.push(account)

@@ -40,6 +40,8 @@ const SAFE_MESSAGES = new Set([
   'Select at least one batch.', 'Select a school year.', 'Generate a billing preview first.', 'Generate and review Form 2 first.',
   'No grantee records match these filters.', 'Choose at least one documentation image.', 'Invalid admin credentials.',
   'Email or School ID and password are required.', 'Your profile changed in another tab. Reload before saving.',
+  'Password recovery is temporarily unavailable. Please contact the IBACMI Scholarship Office.',
+  'Unable to deliver the verification code right now. Please contact the IBACMI Scholarship Office.',
   'Upload cancelled.', 'Image upload cancelled.',
 ])
 export function safeErrorMessage(error, fallback = ERROR_MESSAGES.service.description) {

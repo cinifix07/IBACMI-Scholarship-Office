@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { v } from 'convex/values'
 import { hashPassword, verifyPassword } from '../convex/passwords.js'
+import { isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber } from '../convex/phoneNumbers.js'
 
 const guarded = async (_ctx, token) => {
   if (token !== 'valid-test-admin-session') throw new Error('Administrator session required')
@@ -75,6 +76,7 @@ test('password recovery locks the OTP after five incorrect verification codes', 
   const identityRules = {
     requireAdmin: async () => {}, requireStudentOwnership: async () => {}, requireProfileEditable: async () => {},
     archiveRecord: async () => {}, studentAccountView: () => ({}), hashPassword, verifyPassword,
+    isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber,
   }
   const definitions = new Function(
     'v', 'query', 'mutation', 'action', 'internalMutation', 'internalQuery', 'internal',
@@ -115,4 +117,49 @@ test('password recovery locks the OTP after five incorrect verification codes', 
   const locked = await definitions.changePasswordWithOtp.handler(ctx, { ...request, otp: '123456' })
   assert.equal(locked.success, false)
   assert.match(locked.message, /invalid or expired/)
+})
+
+test('password recovery uses the matching active admin email as the OTP destination', async () => {
+  const source = fs.readFileSync(new URL('../convex/adminAuth.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '')
+    .replace(/export /g, '')
+  const dependencies = {
+    requireAdmin: async () => {}, requireStudentOwnership: async () => {}, requireProfileEditable: async () => {},
+    archiveRecord: async () => {}, studentAccountView: () => ({}), hashPassword, verifyPassword,
+    isValidPhilippinePhoneNumber, normalizePhilippinePhoneNumber,
+  }
+  const definitions = new Function(
+    'v', 'query', 'mutation', 'action', 'internalMutation', 'internalQuery', 'internal',
+    ...Object.keys(dependencies), `${source};return {preparePasswordResetOtp}`,
+  )(v, builders.query, builders.mutation, builders.action, builders.internalMutation, builders.internalQuery, {}, ...Object.values(dependencies))
+  const account = {
+    _id: 'admin-1', email: 'Official.Student@gmail.com', schoolId: 'TEST-0001',
+    phoneNumber: '09070222791', role: 'student', status: 'active',
+  }
+  const ctx = {
+    db: {
+      query(table) {
+        return { withIndex(_index, callback) {
+          let field, value
+          callback({ eq(key, expected) { field = key; value = expected; return this } })
+          return { first: async () => table === 'admins' && account[field] === value ? account : null }
+        } }
+      },
+      patch: async (_id, values) => Object.assign(account, values),
+    },
+  }
+
+  const wrongPhone = await definitions.preparePasswordResetOtp.handler(ctx, {
+    schoolId: account.schoolId, phoneNumber: '09111111111',
+  })
+  assert.equal(wrongPhone.matched, false)
+  assert.equal(account.resetPasswordOtpHash, undefined)
+
+  const prepared = await definitions.preparePasswordResetOtp.handler(ctx, {
+    schoolId: account.schoolId, phoneNumber: '+639070222791',
+  })
+  assert.equal(prepared.matched, true)
+  assert.equal(prepared.email, 'official.student@gmail.com')
+  assert.equal(account.resetPasswordOtpHash.length, 64)
+  assert.equal(account.resetPasswordOtp, undefined)
 })
