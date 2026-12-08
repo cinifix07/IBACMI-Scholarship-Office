@@ -193,10 +193,31 @@ export const login = mutation({
           .withIndex('by_school_id', (queryBuilder) => queryBuilder.eq('schoolId', schoolId))
           .first()
 
+    if (!admin && schoolId) {
+      const eligibleStudent = await ctx.db
+        .query('allinfo')
+        .withIndex('by_student_id', (queryBuilder) => queryBuilder.eq('studentId', schoolId))
+        .first()
+
+      if (!eligibleStudent) {
+        return {
+          success: false,
+          code: 'STUDENT_ID_NOT_ELIGIBLE',
+          message: 'This School ID was not found in the official student records. You are not eligible to use this web-based portal. Please contact the IBACMI Scholarship Office.',
+        }
+      }
+
+      return {
+        success: false,
+        code: 'STUDENT_ACCOUNT_NOT_REGISTERED',
+        message: 'You do not have an account yet. Please create an account to continue.',
+      }
+    }
+
     if (!admin || admin.password !== password || admin.status !== 'active') {
       return {
         success: false,
-        message: 'Invalid admin credentials.',
+        message: 'Invalid email or School ID and password. Please check your details and try again.',
       }
     }
 

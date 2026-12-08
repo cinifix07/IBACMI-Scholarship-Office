@@ -8,6 +8,7 @@ import ibacmiLogo from '../assets/IBACMI.png'
 import scholarshipOfficeBanner from '../assets/desktop.png'
 import VisitorSupport from './VisitorSupport'
 import AccountVerification from './AccountVerification'
+import UserGuideModal from './UserGuideModal.jsx'
 import DocumentationGallery from '../documentation/DocumentationGallery'
 import { documentationImageUrl } from '../documentation/api'
 import './lan.css'
@@ -209,6 +210,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
   const granteeSearchRef = useRef(null)
   const forgotOtpInputRef = useRef(null)
   const [isAccountVerificationOpen, setIsAccountVerificationOpen] = useState(false)
+  const [isUserGuideOpen, setIsUserGuideOpen] = useState(false)
   const [granteeSearchGuidance, setGranteeSearchGuidance] = useState('')
   const portalFormRef = useRef(null)
   const installPromptRef = useRef(null)
@@ -224,6 +226,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
   const [isUnifastPortalOpen, setIsUnifastPortalOpen] = useState(false)
   const [isGranteeQuestionOpen, setIsGranteeQuestionOpen] = useState(false)
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(initialSignIn)
+  const [loginEligibilityNotice, setLoginEligibilityNotice] = useState(null)
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false)
   const [isSignUpOpen, setIsSignUpOpen] = useState(false)
   const [isPortalPrivacyOpen, setIsPortalPrivacyOpen] = useState(false)
@@ -1343,6 +1346,11 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       )
 
       if (!result.success) {
+        if (result.code === 'STUDENT_ACCOUNT_NOT_REGISTERED' || result.code === 'STUDENT_ID_NOT_ELIGIBLE') {
+          setAdminLoginError('')
+          setLoginEligibilityNotice(result.code)
+          return
+        }
         setAdminLoginError(result.message || 'Invalid admin credentials.')
         return
       }
@@ -1540,6 +1548,14 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
         </div>
 
         <div className="header-actions">
+          <button
+            className="button button--compact button--secondary landing-guide-button"
+            onClick={() => setIsUserGuideOpen(true)}
+            type="button"
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">menu_book</span>
+            Guide
+          </button>
           <button
             className="button button--compact button--admin"
             onClick={() => { setGranteeSearchGuidance(''); setIsAccountVerificationOpen(true) }}
@@ -2739,6 +2755,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
         />
       )}
 
+      {isUserGuideOpen && <UserGuideModal onClose={() => setIsUserGuideOpen(false)} />}
+
       {isAdminLoginOpen && (
         <div
           aria-labelledby="admin-login-title"
@@ -2852,6 +2870,39 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {loginEligibilityNotice && (
+        <div className="modal-overlay login-eligibility-overlay" role="presentation">
+          <button
+            aria-label="Close eligibility notice"
+            className="modal-backdrop-button"
+            onClick={() => setLoginEligibilityNotice(null)}
+            type="button"
+          />
+          <section aria-labelledby="login-eligibility-title" aria-modal="true" className="modal-card modal-card--success" role="dialog">
+            <div className="admin-login-hero auth-modal-hero">
+              <div className="admin-login-brand"><img alt="IBACMI" src={ibacmiLogo} /></div>
+              <p className="modal-kicker">UNIFAST PORTAL</p>
+              <h3 id="login-eligibility-title">
+                {loginEligibilityNotice === 'STUDENT_ACCOUNT_NOT_REGISTERED' ? 'Account not registered yet' : 'School ID not found'}
+              </h3>
+            </div>
+            <div className="modal-body admin-login-body">
+              <p>
+                {loginEligibilityNotice === 'STUDENT_ACCOUNT_NOT_REGISTERED'
+                  ? 'Your School ID is in the official student records, but it does not have a portal account yet. Please create an account to continue.'
+                  : 'This School ID was not found in the official student records. You are not eligible to use this web-based portal. Please contact the IBACMI Scholarship Office.'}
+              </p>
+            </div>
+            <div className="modal-actions admin-login-actions auth-actions">
+              <button className="button button--secondary" onClick={() => setLoginEligibilityNotice(null)} type="button">Close</button>
+              {loginEligibilityNotice === 'STUDENT_ACCOUNT_NOT_REGISTERED' && (
+                <button className="button" onClick={() => { setLoginEligibilityNotice(null); openSignUp() }} type="button">Create Account</button>
+              )}
+            </div>
+          </section>
         </div>
       )}
 
