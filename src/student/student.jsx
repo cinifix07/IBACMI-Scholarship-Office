@@ -7,6 +7,7 @@ import { useMutation, useQuery } from '../errors/convex.js'
 import { api } from '../../convex/_generated/api'
 import sampleSchoolIdFormat from '../assets/samp.jpg'
 import StudentInbox from './StudentInbox.jsx'
+import UserSatisfactionPrompt from '../survey/UserSatisfactionPrompt.jsx'
 import './student.css'
 import ProfileCompletion from './ProfileCompletion.jsx'
 import { selectStudentRecord } from '../../convex/studentProfileRules'
@@ -517,6 +518,7 @@ export default function StudentInfoForm({ studentSession, onLogout }) {
         </section>
 
         {hasStudentSession && <StudentInbox studentSession={studentSession} />}
+        {hasStudentSession && <UserSatisfactionPrompt sessionToken={studentSession.sessionToken} userRole="student" />}
 
         {!hasStudentSession && (
           <div className="student-state-box">

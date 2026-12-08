@@ -10,7 +10,7 @@ The administrator opens **Download Batch** from Grantee Management, chooses a sc
 - School years, naturally sorted batches, and counts come from current Convex grantee records. No production sample records or hardcoded batch/year options were introduced.
 - Search only filters the visible checklist. Select All selects every batch in the chosen year. Changing years clears selections; batches removed by reactive database updates are permanently removed from the selection.
 - The summary displays the year, selected batch count, matching grantee record count, and CSV format. A student with distinct semester records retains those separate rows. Exact duplicate exported grantee records appear once.
-- Download preparation revalidates the year and batches on the backend. It returns only records in the selected year and batches, with the original 13 CSV headers, order, source-field mapping, case-insensitive student-account join, CSV quoting, and missing-account fallback.
+- Download preparation revalidates the year and batches on the backend. It returns every matching record with 35 columns covering official grantee fields, School ID upload status/timestamps, student profile details, account contact fields, and account status/timestamps. Student rows are joined case-insensitively by School ID. Passwords, OTP secrets, internal storage IDs, and ID image binaries are never exported. CSV quoting and missing-account fallback are preserved.
 - Both new endpoints require an active administrator session. Unknown/empty selections fail before export logging. Grantee records, student accounts, historical billings, and Form 2 data are never changed by export.
 - Activity Logs record the administrator, prepared filename, school year, batch count, record count, and timestamp. They do not contain exported datasets or credentials. The event describes preparation, not proof that the user saved a file to disk.
 - Filenames identify single, multiple, or all batches. Long selections use a deterministic compact hash; all filename components are sanitized.
@@ -24,7 +24,7 @@ The administrator opens **Download Batch** from Grantee Management, chooses a sc
 | Dashboard → modal | Passed | Actual Admin component opens the new modal; opening makes no export request. |
 | Selection → request | Passed | Single/multiple/all exports, Select All during search, year changes, reactive removals, and a 39-batch list verified. |
 | Request → authorization/data | Passed | Real handlers exercised against an isolated database fixture; missing, expired, student-role, and inactive-admin sessions rejected. |
-| Data → CSV | Passed | All 13 original columns and values checked; downloads exclude other years and unselected batches, preserve semesters, and remove exact duplicates. |
+| Data → CSV | Passed | All 35 columns and student profile/account values checked; downloads exclude other years and unselected batches, preserve semesters, and remove exact duplicate academic records. |
 | CSV → browser | Passed | Actual browser download events and generated filenames/content checked; pending work, double clicks, failure, and explicit Retry exercised. |
 | Responsive/accessibility | Passed | 320, 375, 425, 768, 1024, and 1440px screenshots; accessible footer, long-list scrolling, keyboard/focus restoration, and reduced motion checked. |
 | Existing download flow | Passed | Updated loading regression covers actual CSV output plus School ID transfer failure → Retry → valid ZIP containing the original synthetic PDF. |

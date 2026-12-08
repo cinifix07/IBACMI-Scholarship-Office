@@ -23,6 +23,10 @@ function isValidPhoneNumber(phoneNumber) {
   return /^09\d{9}$/.test(normalizedPhone) || /^\+639\d{9}$/.test(normalizedPhone)
 }
 
+function meetsRecoveryPasswordRules(password) {
+  return password.length >= 8 && /[A-Za-z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9\s]/.test(password)
+}
+
 function generateOtp() {
   return String(Math.floor(100000 + Math.random() * 900000))
 }
@@ -170,7 +174,7 @@ export const login = mutation({
   handler: async (ctx, args) => {
     const email = args.email?.trim().toLowerCase() ?? ''
     const schoolId = args.schoolId?.trim() ?? ''
-    const password = args.password.trim()
+    const password = args.password
 
     if ((!email && !schoolId) || !password) {
       return {
@@ -250,10 +254,10 @@ export const register = mutation({
       }
     }
 
-    if (password.length < 6) {
+    if (!meetsRecoveryPasswordRules(password)) {
       return {
         success: false,
-        message: 'Password must be at least 6 characters.',
+        message: 'Use at least 8 characters, including a letter, a number, and a special character.',
       }
     }
 
@@ -405,7 +409,7 @@ export const changePasswordWithOtp = mutation({
   handler: async (ctx, args) => {
     const phoneNumber = normalizePhoneNumber(args.phoneNumber)
     const otp = args.otp.trim()
-    const newPassword = args.newPassword.trim()
+    const newPassword = args.newPassword
 
     if (!phoneNumber || !otp || !newPassword) {
       return {
@@ -421,10 +425,10 @@ export const changePasswordWithOtp = mutation({
       }
     }
 
-    if (newPassword.length < 6) {
+    if (!meetsRecoveryPasswordRules(newPassword)) {
       return {
         success: false,
-        message: 'New password must be at least 6 characters.',
+        message: 'Use at least 8 characters, including a letter, a number, and a special character.',
       }
     }
 

@@ -11,6 +11,21 @@ export const published=query({args:{},handler:async ctx=>{
   const records=await ctx.db.query('documentation').withIndex('by_status_order',q=>q.eq('status','published')).collect()
   return records.map(display)
 }})
+export const getBanner=query({args:{},handler:async ctx=>{
+  const settings=await ctx.db.query('documentationSettings').withIndex('by_key',q=>q.eq('key','landingBanner')).first()
+  if(!settings?.bannerId)return null
+  const record=await ctx.db.get(settings.bannerId)
+  return record?.status==='published'?display(record):null
+}})
+export const setBanner=mutation({args:{...session,id:v.union(v.id('documentation'),v.null())},handler:async(ctx,{sessionToken,id})=>{
+  const admin=await requireAdmin(ctx,sessionToken)
+  if(id){const record=await ctx.db.get(id);if(!record||record.status!=='published')throw new Error('Choose a published documentation image for the homepage banner.')}
+  const setting=await ctx.db.query('documentationSettings').withIndex('by_key',q=>q.eq('key','landingBanner')).first()
+  const updatedAt=Date.now()
+  if(setting)await ctx.db.patch(setting._id,{bannerId:id||undefined,updatedAt,updatedBy:admin._id})
+  else await ctx.db.insert('documentationSettings',{key:'landingBanner',...(id?{bannerId:id}:{}),updatedAt,updatedBy:admin._id})
+  await audit(ctx,admin,id?'documentation_banner_selected':'documentation_banner_cleared',id?'Landing page banner image changed.':'Landing page banner selection cleared.',id||undefined)
+}})
 export const list=query({args:{...session,search:v.string(),status:v.union(v.literal('all'),v.literal('draft'),v.literal('published')),sort:v.union(v.literal('asc'),v.literal('desc')),page:v.number()},handler:async(ctx,args)=>{
   await requireAdmin(ctx,args.sessionToken)
   if(args.search.length>120||!Number.isInteger(args.page)||args.page<1)throw new Error('Invalid documentation filters.')
@@ -85,6 +100,8 @@ export const remove=mutation({args:{...session,id:v.id('documentation')},handler
   const applicant=await ctx.db.query('applicants').filter(q=>q.or(...['psaFileStorageId','schoolIdFileStorageId','corFileStorageId','pwdIdFileStorageId','fourPsFileStorageId'].map(key=>q.eq(q.field(key),record.storageId)))).first()
   const archive=await ctx.db.query('archive').take(1001)
   const shared=other.some(r=>r._id!==record._id)||Boolean(student||applicant)||archive.length>1000||archive.some(row=>JSON.stringify(row.data).includes(record.storageId))
+  const bannerSetting=await ctx.db.query('documentationSettings').withIndex('by_key',q=>q.eq('key','landingBanner')).first()
+  if(bannerSetting?.bannerId===record._id)await ctx.db.patch(bannerSetting._id,{bannerId:undefined,updatedAt:Date.now()})
   if(!shared&&await ctx.db.system.get(record.storageId))await ctx.storage.delete(record.storageId)
   await ctx.db.delete(record._id)
   await audit(ctx,admin,'documentation_deleted',shared?'Documentation record removed; a referenced or uncertain storage file was retained.':'Documentation record and owned storage file deleted.',record._id)

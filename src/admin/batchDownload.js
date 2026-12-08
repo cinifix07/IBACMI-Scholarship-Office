@@ -1,5 +1,5 @@
 export function createBatchCsv(rows) {
-  if (!Array.isArray(rows) || rows.length < 2 || rows.some(row => !Array.isArray(row) || row.length !== 13)) throw new Error('Invalid export response')
+  if (!Array.isArray(rows) || rows.length < 2 || !Array.isArray(rows[0]) || rows[0].length < 2 || rows.some(row => !Array.isArray(row) || row.length !== rows[0].length)) throw new Error('Invalid export response')
   return rows.map(row => row.map(value => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\n')
 }
 

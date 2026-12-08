@@ -1,0 +1,102 @@
+﻿[
+    {
+        "Path":  "src/App.jsx",
+        "SHA256":  "B81D8BAF08B453715BC790A0CEC8C32E641AC5A2EF9159909ED21A842FD18042"
+    },
+    {
+        "Path":  "src/main.jsx",
+        "SHA256":  "94725D6BCA7D98103EE18F1810E815C264DEFD40DE17B4F4F9BBAF8D9F614602"
+    },
+    {
+        "Path":  "src/index.css",
+        "SHA256":  "6774D3B1A7EFD8C7AE3BE4A4CEC83FFC9D08DA571A110C1C6BB310D85514DB1B"
+    },
+    {
+        "Path":  "src/landingpage/alllanding.jsx",
+        "SHA256":  "F43B5B2C8E3A0EC0F7FE9837740FE8234374D46A6DE260E62692CE96FAA2FF05"
+    },
+    {
+        "Path":  "src/landingpage/lan.css",
+        "SHA256":  "E3958C110E795D9BC05DEB6AE5104BF159109F43EDF134DB594859A2DBFF7B2B"
+    },
+    {
+        "Path":  "src/landingpage/VisitorSupport.jsx",
+        "SHA256":  "C07FAE230E7581A5E037971BAA6D05778853B50A02E0137FF7DA3B96EC8871CE"
+    },
+    {
+        "Path":  "src/landingpage/visitor-support.css",
+        "SHA256":  "CB4BA74D18D7D410F7826CAC9E6748929BCF48C58A0109437A0ED93E77E0367B"
+    },
+    {
+        "Path":  "src/student/student.jsx",
+        "SHA256":  "A8534BEBF98E00BC22D4DF2C77831CFA99BAB89A4A787ADBB3AC46207E363CFE"
+    },
+    {
+        "Path":  "src/student/student.css",
+        "SHA256":  "37C6BF2F5D5ECC973084D75446D459FECC397480B526BB2145F6998731F1FA20"
+    },
+    {
+        "Path":  "src/student/ProfileCompletion.jsx",
+        "SHA256":  "34DC42C54533C8B5AC1BD0AAF2812C16E43BD1C8D745E82FB275C92F9009BDE6"
+    },
+    {
+        "Path":  "src/student/StudentInbox.jsx",
+        "SHA256":  "70D2EBA9F02D13CAA3CFCAB95D0E69F87934DDD26D48968D4CC774AD75970C34"
+    },
+    {
+        "Path":  "src/admin/admin.jsx",
+        "SHA256":  "4DF5E951EC8B3C2F176B66288CB93FB748A77A7C1BCB2B9E68DBB673B9C01FEB"
+    },
+    {
+        "Path":  "src/admin/AdminSidebar.jsx",
+        "SHA256":  "AE85F2CC35EA279127A9DCDC896C4B368D8F6E2995C71301F75D00C64DD4AC80"
+    },
+    {
+        "Path":  "src/admin/admin-sidebar.css",
+        "SHA256":  "798CE4A9429296A8728A0DD5F6FCA7251369B753C66C843707EB8E653B0ABFF6"
+    },
+    {
+        "Path":  "src/errors/convex.js",
+        "SHA256":  "00341688FB52743258EA25CCDC24DBB099ABAF08040A21715F5E2ADA55CE8A56"
+    },
+    {
+        "Path":  "convex/schema.js",
+        "SHA256":  "A84AD28935627348B6036320BF9FB4262787FB326EDEA003FF4CB188533754FE"
+    },
+    {
+        "Path":  "convex/adminAuth.js",
+        "SHA256":  "D7B06842ADBED7F86BBBA2FB842C88CE3615292E80ABF5049CA6DAEF3786E933"
+    },
+    {
+        "Path":  "convex/support.js",
+        "SHA256":  "0A5BFC3D9B53559DAE154BBD40584794F8E8FDC1985809068C3ED94A7AAD95CF"
+    },
+    {
+        "Path":  "convex/billing.js",
+        "SHA256":  "59ACE4712964F1F97DEE0F068B67E6E7FA707CC3E2DCD4BE10EF84292E147CA4"
+    },
+    {
+        "Path":  "convex/studentProfile.js",
+        "SHA256":  "6DE49C7531C375730E81D3AEAFAACA738982435E520D955D92BD66CF9A21EE84"
+    },
+    {
+        "Path":  "convex/studentProfileAuth.js",
+        "SHA256":  "4AD62F94DA2CFC242A86BE83678B4E57E1017D5A4566EF0B3448C49744BDD8A8"
+    },
+    {
+        "Path":  "convex/studentProfileRules.js",
+        "SHA256":  "71091FED4F676C89125EE18BB5F7E1BE03437497BD96BF568CB57329E62E703E"
+    },
+    {
+        "Path":  "convex/_generated/api.d.ts",
+        "SHA256":  "6F2E3EA9AC372F8A90AC36812E5A6FF21DC3309A7A48D593083B43D53C364BE1"
+    },
+    {
+        "Path":  "package.json",
+        "SHA256":  "9425637ED5F1F45ACD247833A0304DF5D6C0CFE85F5AB18C0A784080B69876B7"
+    },
+    {
+        "Path":  "package-lock.json",
+        "SHA256":  "B13CC7F91D359C730C87E1E676BCCFEEB8CD60AC1E0E6D7B5C31464E33F25D9F"
+    }
+]

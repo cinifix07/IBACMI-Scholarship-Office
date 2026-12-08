@@ -23,6 +23,10 @@ export function studentAccountView(account, records = [], applicants = []) {
     (!lastName || key(row.lastName) === key(lastName)) && (!firstName || key(row.firstName) === key(firstName))) : []
   const resolvedLast = lastName || agreed(candidates, 'lastName')
   const resolvedFirst = firstName || agreed(candidates, 'firstName')
+  const course = clean(saved.course) || agreed(candidates, 'course')
+  const yearLevel = saved.yearLevelCode
+    ? `Year ${saved.yearLevelCode}`
+    : agreed(candidates, 'year') || (agreed(candidates, 'yearLevelCode') ? `Year ${agreed(candidates, 'yearLevelCode')}` : '')
   const initial = clean(saved.middleInitial) || agreed(official, 'middleInitial')
   const fullMiddle = official.some(row => clean(row.middleName)) ? agreed(official, 'middleName') : agreed(candidates, 'middleName')
   const middleName = fullMiddle && (!initial || key(fullMiddle).replace(/\./g, '').startsWith(key(initial).replace(/\./g, '')))
@@ -30,6 +34,7 @@ export function studentAccountView(account, records = [], applicants = []) {
   return {
     id: account._id, schoolId: studentId, email: clean(account.email),
     lastName: resolvedLast, firstName: resolvedFirst, middleName,
+    course, yearLevel,
     completeName: [resolvedFirst, middleName, resolvedLast].filter(Boolean).join(' '),
     currentAddress: clean(account.currentAddress) || agreed(candidates, 'address'),
     phoneNumber: clean(account.phoneNumber), facebookProfileUrl: clean(account.facebookProfileUrl),

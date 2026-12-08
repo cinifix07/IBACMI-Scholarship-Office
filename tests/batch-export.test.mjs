@@ -24,26 +24,30 @@ test('options use actual years, naturally sorted batches, and counts with exact 
   assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC|studentId|email|password/)
 })
 
-test('single, multiple and all exports retain the original 13-column mapping and correct year, batches and semesters', async () => {
+test('single, multiple and all exports include full grantee and linked student profile data for the selected year and batches', async () => {
   const data = batchFixture(), before = structuredClone(data.tables.allinfo)
   for (const batches of [['13'], ['13', '14', '13'], ['13', '13.1', '14', '15']]) {
     const result = await handlers.prepare.handler(data.ctx, { sessionToken: data.args.sessionToken, schoolYear: '2025-2026', batches })
     assert.deepEqual(result.rows[0], batchCsvHeaders)
-    // Golden compatibility contract captured from the original batch CSV export.
-    assert.deepEqual(result.rows[0], ['Batch No.', 'Student ID', 'TES Award Number', 'Last Name', 'First Name', 'MI.', 'School Year', 'Semester', 'Status', 'Email Account', 'Phone No.', 'Current Address', 'Account Status'])
     assert.equal(result.count, new Set(batches).size * 2)
     assert.equal(result.rows.length, result.count + 1)
-    assert.deepEqual(result.rows[1], ['13', 'TEST-0001', 'TEST-AWARD-0', 'Family 0000', 'Synthetic', 'T', '2025-2026', '1st Semester', 'Grantee', 'synthetic-0@example.invalid', '09000000000', 'SYNTHETIC ADDRESS', 'active'])
+    assert.deepEqual(result.rows[1], [
+      '1', '13', 'TEST-0001', 'TEST-AWARD-0', 'Family 0000', 'Synthetic', 'Test', 'T', 'Jr.', '2025-2026',
+      '1st Semester', 'Grantee', 'Yes', new Date(1000).toISOString(), new Date(1).toISOString(), 'Family 0000',
+      'Synthetic', 'T', 'Test Program', 'Year 2', '2004-01-02', 'Male', '8709', 'TEST-0001',
+      'Synthetic Student 0', 'student', 'profile-0@example.invalid', 'synthetic-0@example.invalid', '09000000000', 'SYNTHETIC ADDRESS',
+      'https://facebook.com/synthetic-0', 'active', new Date(3000).toISOString(), new Date(4000).toISOString(), new Date(2000).toISOString(),
+    ])
     for (const row of result.rows.slice(1)) {
-      assert.equal(row.length, 13)
-      assert.ok(batches.includes(row[0]))
-      assert.equal(row[6], '2025-2026')
-      assert.match(row[9], /^synthetic-\d@example.invalid$/)
-      assert.equal(row[12], 'active')
+      assert.equal(row.length, batchCsvHeaders.length)
+      assert.ok(batches.includes(row[1]))
+      assert.equal(row[9], '2025-2026')
+      assert.match(row[27], /^synthetic-\d@example.invalid$/)
+      assert.equal(row[31], 'active')
     }
-    assert.deepEqual(new Set(result.rows.slice(1).map(row => row[7])), new Set(['1st Semester', '2nd Semester']))
+    assert.deepEqual(new Set(result.rows.slice(1).map(row => row[10])), new Set(['1st Semester', '2nd Semester']))
     assert.equal(new Set(result.rows.map(JSON.stringify)).size, result.rows.length)
-    assert.doesNotMatch(JSON.stringify(result), /DO-NOT-EXPORT/)
+    assert.doesNotMatch(JSON.stringify(result), /DO-NOT-EXPORT|private-id/)
   }
   assert.deepEqual(data.tables.allinfo, before)
   assert.equal(data.tables.activityLogs.length, 3)
@@ -70,7 +74,7 @@ test('filenames are sanitized, deterministic and concise for single, multiple an
 })
 
 test('CSV quotes commas, quotes, newlines and empty fields without changing existing values or column order', async () => {
-  const row = Array(13).fill('')
+  const row = Array(batchCsvHeaders.length).fill('')
   row[0] = '13'; row[3] = 'Family, "Quoted"\nSecond line'
   const csv = createBatchCsv([batchCsvHeaders, row])
   assert.ok(csv.includes('"Family, ""Quoted""\nSecond line"'))

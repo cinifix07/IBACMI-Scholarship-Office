@@ -13,7 +13,9 @@ const protectedQueries = new Set([
   'noIdList:options',
   'noIdList:progress',
   'allinfo:listByStudentId', 'studentProfile:get', 'studentProfile:checkUploadAccess', 'applicants:list', 'applicants:getCourseCounts',
-  'billing:options', 'billing:workspace', 'form2:settings', 'documentation:list', 'support:listConversations', 'support:listStudentConversations', 'quickActions:list',
+  'billing:options', 'billing:workspace', 'form2:settings', 'documentation:list',
+  'userSatisfaction:myStatus', 'userSatisfaction:getConfiguration', 'userSatisfaction:adminSummary', 'userSatisfaction:completionStatus', 'userSatisfaction:responses', 'userSatisfaction:responseById',
+  'support:listConversations', 'support:listStudentConversations', 'quickActions:list',
 ])
 
 export function useQuery(reference, args = {}) {

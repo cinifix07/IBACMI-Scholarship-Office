@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import { batchFixture, handlers } from './batchExportFixtures.mjs'
+import { batchCsvHeaders } from '../convex/batchExportRules.js'
 const { chromium } = await import(pathToFileURL('C:/Users/ACER ASPIRE 3/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs'))
 const data = batchFixture(), base = 'http://127.0.0.1:5174/IBACMI-Scholarship-Office', out = 'tmp/batch-download-check'
 await fs.mkdir(out, { recursive: true })
@@ -39,16 +40,16 @@ try {
     const bytes = await fs.readFile(await file.path(), 'utf8')
     const rows = bytes.split('\n').map(line => line.split(',').map(value => value.slice(1, -1)))
     assert.equal(rows.length, expectedCount + 1)
-    for (const row of rows.slice(1)) { assert.equal(row.length, 13); assert.equal(row[6], '2025-2026'); assert.notEqual(row[0], '99') }
+    for (const row of rows.slice(1)) { assert.equal(row.length, batchCsvHeaders.length); assert.equal(row[9], '2025-2026'); assert.notEqual(row[1], '99') }
     await modal.getByText('Download Ready!', { exact: true }).waitFor()
     return rows
   }
   await modal.getByRole('checkbox').first().check()
   const single = await exportFile('IBACMI_Batch_13_SY2025-2026.csv', 2)
-  assert.deepEqual(new Set(single.slice(1).map(row => row[7])), new Set(['1st Semester', '2nd Semester']))
+  assert.deepEqual(new Set(single.slice(1).map(row => row[10])), new Set(['1st Semester', '2nd Semester']))
   await modal.getByRole('checkbox').nth(2).check()
   const multi = await exportFile('IBACMI_Batches_13-14_SY2025-2026.csv', 4)
-  assert.deepEqual(new Set(multi.slice(1).map(row => row[0])), new Set(['13', '14']))
+  assert.deepEqual(new Set(multi.slice(1).map(row => row[1])), new Set(['13', '14']))
   await modal.getByRole('button', { name: 'Deselect All', exact: true }).click()
   await modal.getByLabel('Search Batch').fill('13.1')
   assert.equal(await modal.getByRole('checkbox').count(), 1)
@@ -123,7 +124,7 @@ try {
   assert.deepEqual(data.tables.allinfo, originalRecords)
   assert.deepEqual(errors, [])
   assert.equal(data.tables.activityLogs.length, 5)
-  console.log('PASS Download Batch: actual admin entry, original CSV mapping, single/multiple/all selections, cross-year isolation, exact-duplicate removal, global Select All during search, six viewport sizes, pending work/duplicate clicks, no fake progress, safe failure and retry, keyboard/focus/reduced motion, activity logs and no grantee writes.')
+  console.log('PASS Download Batch: actual admin entry, complete student record/profile CSV mapping, single/multiple/all selections, cross-year isolation, exact-duplicate removal, global Select All during search, six viewport sizes, pending work/duplicate clicks, no fake progress, safe failure and retry, keyboard/focus/reduced motion, activity logs and no grantee writes.')
 } catch (error) {
   for (const page of browser.contexts().flatMap(context => context.pages())) {
     await page.screenshot({ path: out + '/failure.png' }).catch(() => {})

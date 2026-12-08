@@ -3,6 +3,7 @@ import { action, internalMutation, internalQuery, mutation, query } from './_gen
 import { v } from 'convex/values'
 import { archiveFields, archiveRecord } from './archiveHelpers'
 import { requireStudentOwnership, requireSchoolIdUpload } from './studentProfileAuth'
+import { latestRecordPerStudent } from './allinfoSearchRules'
 
 async function logActivity(ctx, log) {
   await ctx.db.insert('activityLogs', {
@@ -94,37 +95,35 @@ export const searchPublic = query({
     const searchValue = args.searchValue.trim()
     if (!searchValue) return []
 
-    const upperSearchValue = searchValue.toUpperCase()
-    const [studentMatches, batchMatches, lastNameMatches, firstNameMatches] = await Promise.all([
-      ctx.db
-        .query('allinfo')
-        .withIndex('by_student_id', (queryBuilder) => queryBuilder.eq('studentId', searchValue))
-        .take(50),
-      ctx.db
-        .query('allinfo')
-        .withIndex('by_batch_id', (queryBuilder) => queryBuilder.eq('batchId', searchValue))
-        .take(50),
-      ctx.db
-        .query('allinfo')
-        .withIndex('by_last_name', (queryBuilder) => queryBuilder.eq('lastName', upperSearchValue))
-        .take(50),
-      ctx.db
-        .query('allinfo')
-        .withIndex('by_first_name', (queryBuilder) => queryBuilder.eq('firstName', upperSearchValue))
-        .take(50),
+    const upperSearchValue = searchValue.toLocaleUpperCase()
+    const nameTokens = upperSearchValue.split(/\s+/).filter(Boolean).slice(0, 5)
+    const prefix = (field, value) => (queryBuilder) => queryBuilder
+      .gte(field, value)
+      .lt(field, `${value}\uffff`)
+    const [studentMatches, batchMatches, ...nameMatches] = await Promise.all([
+      ctx.db.query('allinfo').withIndex('by_student_id', prefix('studentId', searchValue)).take(50),
+      ctx.db.query('allinfo').withIndex('by_batch_id', prefix('batchId', searchValue)).take(50),
+      ...nameTokens.flatMap((token) => [
+        ctx.db.query('allinfo').withIndex('by_last_name', prefix('lastName', token)).take(50),
+        ctx.db.query('allinfo').withIndex('by_first_name', prefix('firstName', token)).take(50),
+      ]),
     ])
     const uniqueRecords = new Map()
 
     for (const record of [
       ...studentMatches,
       ...batchMatches,
-      ...lastNameMatches,
-      ...firstNameMatches,
+      ...nameMatches.flat(),
     ]) {
+      const normalizedName = [record.firstName, record.middleName, record.middleInitial, record.lastName]
+        .filter(Boolean).join(' ').toLocaleUpperCase()
+      const allTokensMatch = nameTokens.every((token) => normalizedName.includes(token))
+      const nameSearch = /[A-Z]/.test(upperSearchValue)
+      if (nameSearch && !allTokensMatch && !String(record.studentId).startsWith(searchValue) && !String(record.batchId).startsWith(searchValue)) continue
       uniqueRecords.set(String(record._id), record)
     }
 
-    return [...uniqueRecords.values()]
+    return latestRecordPerStudent([...uniqueRecords.values()])
   },
 })
 

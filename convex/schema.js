@@ -10,6 +10,23 @@ export default defineSchema({
     .index('by_account_year', ['accountId', 'schoolYear']),
   documentation: defineTable({...documentationFields,storageId:v.id('_storage'),mimeType:v.string(),fileSize:v.number(),width:v.number(),height:v.number(),uploadedBy:v.id('admins'),createdAt:v.number(),updatedAt:v.number()})
     .index('by_status_order',['status','displayOrder']).index('by_created',['createdAt']).index('by_status_created',['status','createdAt']).index('by_storage',['storageId']),
+  documentationSettings: defineTable({key:v.string(),bannerId:v.optional(v.id('documentation')),updatedAt:v.number(),updatedBy:v.id('admins')}).index('by_key',['key']),
+  userSatisfactionConfig: defineTable({key:v.string(),surveyVersion:v.string(),schoolYear:v.optional(v.string()),semester:v.optional(v.union(v.literal('1st Semester'),v.literal('2nd Semester'))),isEnabled:v.boolean(),updatedAt:v.number(),updatedBy:v.optional(v.id('admins'))}).index('by_key',['key']),
+  userSatisfactionSurveys: defineTable({
+    userAccountId:v.id('admins'),userId:v.string(),userName:v.string(),userNameSearch:v.string(),userNameReverse:v.string(),
+    userRole:v.union(v.literal('admin'),v.literal('student')),surveyVersion:v.string(),
+    completionStatus:v.union(v.literal('draft'),v.literal('completed')),progressStep:v.optional(v.number()),
+    answers:v.object({
+      overallExperience:v.optional(v.number()),navigation:v.optional(v.number()),findInformation:v.optional(v.number()),systemPerformance:v.optional(v.number()),featureUsefulness:v.optional(v.number()),accessibility:v.optional(v.number()),
+      frequentlyUsedModules:v.array(v.string()),otherModule:v.optional(v.string()),mostHelpfulFeature:v.optional(v.string()),encounteredIssues:v.optional(v.boolean()),issueDescription:v.optional(v.string()),requestedFeatures:v.optional(v.string()),
+      visitedOffice:v.optional(v.boolean()),officeVisitPurpose:v.array(v.string()),otherVisitPurpose:v.optional(v.string()),staffProfessionalismRating:v.optional(v.number()),serviceSpeedRating:v.optional(v.number()),informationClarityRating:v.optional(v.number()),overallOfficeRating:v.optional(v.number()),officeSuggestions:v.optional(v.string()),
+      overallSatisfaction:v.optional(v.number()),recommendation:v.optional(v.string()),likedFeatures:v.optional(v.string()),experiencedDifficulties:v.optional(v.string()),improvementSuggestions:v.optional(v.string()),
+    }),overallRating:v.optional(v.number()),visitedOffice:v.optional(v.boolean()),createdAt:v.number(),updatedAt:v.number(),submittedAt:v.optional(v.number()),
+  })
+    .index('by_user_version',['userAccountId','surveyVersion'])
+    .index('by_version_status_submitted',['surveyVersion','completionStatus','submittedAt'])
+    .index('by_version_role_submitted',['surveyVersion','userRole','submittedAt'])
+    .index('by_version_rating_submitted',['surveyVersion','overallRating','submittedAt']),
   documentationUploads: defineTable({...documentationFields,adminId:v.id('admins'),mimeType:v.string(),fileSize:v.number(),createdAt:v.number(),expiresAt:v.number(),state:v.union(v.literal('pending'),v.literal('uploading'),v.literal('completed'),v.literal('failed')),storageId:v.optional(v.id('_storage'))})
     .index('by_admin_created',['adminId','createdAt']),
   billingConfigs: defineTable({ ...configFields, form2Mapping: v.optional(v.object({ applicationNumberVerified: v.boolean(), batchColumnMode: v.union(v.literal('databaseBatch'), v.literal('designation')), designation: v.string(), authority: v.string() })), periodKey: v.string(), updatedAt: v.number(), updatedBy: v.id('admins') })

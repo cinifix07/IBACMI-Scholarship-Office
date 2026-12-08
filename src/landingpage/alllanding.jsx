@@ -9,6 +9,7 @@ import scholarshipOfficeBanner from '../assets/desktop.png'
 import VisitorSupport from './VisitorSupport'
 import AccountVerification from './AccountVerification'
 import DocumentationGallery from '../documentation/DocumentationGallery'
+import { documentationImageUrl } from '../documentation/api'
 import './lan.css'
 import { DEGREE_PROGRAMS } from '../../convex/studentProfileRules'
 
@@ -122,6 +123,15 @@ function isValidPassword(password) {
   return password.length >= 6
 }
 
+function getRecoveryPasswordRules(password) {
+  return [
+    { id: 'length', label: 'At least 8 characters', valid: password.length >= 8 },
+    { id: 'letter', label: 'At least one letter', valid: /[A-Za-z]/.test(password) },
+    { id: 'number', label: 'At least one number', valid: /\d/.test(password) },
+    { id: 'special', label: 'At least one special character', valid: /[^A-Za-z0-9\s]/.test(password) },
+  ]
+}
+
 function withTimeout(promise, timeoutMs, message) {
   let timeoutId
   const timeoutPromise = new Promise((_, reject) => {
@@ -197,6 +207,7 @@ const contactPortalFields = [
 
 function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegistrationSuccess }) {
   const granteeSearchRef = useRef(null)
+  const forgotOtpInputRef = useRef(null)
   const [isAccountVerificationOpen, setIsAccountVerificationOpen] = useState(false)
   const [granteeSearchGuidance, setGranteeSearchGuidance] = useState('')
   const portalFormRef = useRef(null)
@@ -253,16 +264,19 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
   const [signUpPhoneNumber, setSignUpPhoneNumber] = useState('')
   const [signUpPassword, setSignUpPassword] = useState('')
   const [signUpConfirmPassword, setSignUpConfirmPassword] = useState('')
+  const [showSignUpPassword, setShowSignUpPassword] = useState(false)
+  const [showSignUpConfirmPassword, setShowSignUpConfirmPassword] = useState(false)
   const [signUpError, setSignUpError] = useState('')
   const [signUpSuccess, setSignUpSuccess] = useState('')
   const [registeredStudentAccount, setRegisteredStudentAccount] = useState(null)
 
-  const [forgotEmail, setForgotEmail] = useState('')
-  const [forgotSchoolId, setForgotSchoolId] = useState('')
+  const [forgotIdentity, setForgotIdentity] = useState('')
   const [forgotPhoneNumber, setForgotPhoneNumber] = useState('')
   const [forgotOtp, setForgotOtp] = useState('')
   const [forgotNewPassword, setForgotNewPassword] = useState('')
   const [forgotConfirmPassword, setForgotConfirmPassword] = useState('')
+  const [showForgotPassword, setShowForgotPassword] = useState(false)
+  const [showForgotConfirmPassword, setShowForgotConfirmPassword] = useState(false)
   const [forgotPasswordError, setForgotPasswordError] = useState('')
   const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState('')
   const [isOtpRequested, setIsOtpRequested] = useState(false)
@@ -283,11 +297,15 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     debouncedStudentIdSearch ? { searchValue: debouncedStudentIdSearch } : 'skip',
   )
   const applicantPortal = useQuery(api.applicantPortal.get)
+  const landingBanner = useQuery(api.documentation.getBanner,{})
+  const bannerSrc = landingBanner ? documentationImageUrl(landingBanner) : scholarshipOfficeBanner
 
   const granteeRows = useMemo(() => allInfoRecords ?? [], [allInfoRecords])
   const hasStudentIdSearch = studentIdSearch.trim().length > 0
   const isPortalStatusLoading = applicantPortal === undefined
   const isApplicantPortalOpen = applicantPortal?.isReceivingApplicants === true
+  const signUpPasswordRules = getRecoveryPasswordRules(signUpPassword)
+  const recoveryPasswordRules = getRecoveryPasswordRules(forgotNewPassword)
 
   useEffect(() => {
     const handleInstallPrompt = (event) => {
@@ -1017,6 +1035,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setSignUpSchoolId(identifierIsEmail ? '' : identifier)
     setSignUpPassword('')
     setSignUpConfirmPassword('')
+    setShowSignUpPassword(false)
+    setShowSignUpConfirmPassword(false)
   }
 
   const closeSignUp = () => {
@@ -1028,6 +1048,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setSignUpPhoneNumber('')
     setSignUpPassword('')
     setSignUpConfirmPassword('')
+    setShowSignUpPassword(false)
+    setShowSignUpConfirmPassword(false)
   }
 
   const backToLoginFromSignUp = () => {
@@ -1042,19 +1064,19 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
 
   const openForgotPassword = () => {
     const identifier = adminLoginIdentifier.trim()
-    const identifierIsEmail = identifier.includes('@')
 
     setIsAdminLoginOpen(false)
     setIsForgotPasswordOpen(true)
     setForgotPasswordError('')
     setForgotPasswordSuccess('')
     setIsOtpRequested(false)
-    setForgotEmail(identifierIsEmail ? identifier.toLowerCase() : '')
-    setForgotSchoolId(identifierIsEmail ? '' : identifier)
+    setForgotIdentity(identifier)
     setForgotPhoneNumber('')
     setForgotOtp('')
     setForgotNewPassword('')
     setForgotConfirmPassword('')
+    setShowForgotPassword(false)
+    setShowForgotConfirmPassword(false)
   }
 
   const closeForgotPassword = () => {
@@ -1062,12 +1084,13 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setForgotPasswordError('')
     setForgotPasswordSuccess('')
     setIsOtpRequested(false)
-    setForgotEmail('')
-    setForgotSchoolId('')
+    setForgotIdentity('')
     setForgotPhoneNumber('')
     setForgotOtp('')
     setForgotNewPassword('')
     setForgotConfirmPassword('')
+    setShowForgotPassword(false)
+    setShowForgotConfirmPassword(false)
   }
 
   const goToPreviousPage = () => {
@@ -1101,19 +1124,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     setForgotConfirmPassword('')
   }
 
-  const handleForgotEmailChange = (event) => {
-    const nextEmail = event.target.value
-
-    setForgotEmail(nextEmail)
-    if (nextEmail.trim()) setForgotSchoolId('')
-    resetForgotPasswordStep()
-  }
-
-  const handleForgotSchoolIdChange = (event) => {
-    const nextSchoolId = event.target.value
-
-    setForgotSchoolId(nextSchoolId)
-    if (nextSchoolId.trim()) setForgotEmail('')
+  const handleForgotIdentityChange = (event) => {
+    setForgotIdentity(event.target.value)
     resetForgotPasswordStep()
   }
 
@@ -1123,15 +1135,12 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
   }
 
   const validateForgotPasswordIdentity = () => {
-    const email = forgotEmail.trim().toLowerCase()
-    const schoolId = forgotSchoolId.trim()
+    const identity = forgotIdentity.trim()
+    const email = identity.includes('@') ? identity.toLowerCase() : ''
+    const schoolId = email ? '' : identity
     const phoneNumber = normalizePhoneNumber(forgotPhoneNumber)
 
     if (!email && !schoolId) return 'Email address or School ID is required.'
-
-    if (email && schoolId) {
-      return 'Use either email address or School ID, not both.'
-    }
 
     if (email && !isValidEmailAddress(email)) return 'Please enter a valid email address.'
 
@@ -1159,8 +1168,9 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       return
     }
 
-    const email = forgotEmail.trim().toLowerCase()
-    const schoolId = forgotSchoolId.trim()
+    const identity = forgotIdentity.trim()
+    const email = identity.includes('@') ? identity.toLowerCase() : ''
+    const schoolId = email ? '' : identity
     const phoneNumber = normalizePhoneNumber(forgotPhoneNumber)
 
     setIsRequestingOtp(true)
@@ -1177,10 +1187,10 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
         return
       }
 
+      setForgotOtp(String(result.otp || '').replace(/\D/g, '').slice(0, 8))
       setIsOtpRequested(true)
-      setForgotPasswordSuccess(
-        result.message || 'OTP generated successfully. Enter it below to change your password.',
-      )
+      setForgotPasswordSuccess('OTP entered automatically. It expires in 10 minutes.')
+      window.requestAnimationFrame(() => forgotOtpInputRef.current?.focus())
     } catch (error) {
       setForgotPasswordError(
         userErrorMessage(error, 'Unable to request OTP right now.', 'landingpage.alllanding'),
@@ -1194,8 +1204,9 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
     event.preventDefault()
 
     const validationError = validateForgotPasswordIdentity()
-    const email = forgotEmail.trim().toLowerCase()
-    const schoolId = forgotSchoolId.trim()
+    const identity = forgotIdentity.trim()
+    const email = identity.includes('@') ? identity.toLowerCase() : ''
+    const schoolId = email ? '' : identity
     const phoneNumber = normalizePhoneNumber(forgotPhoneNumber)
     const otp = forgotOtp.trim()
     const newPassword = forgotNewPassword
@@ -1229,8 +1240,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       return
     }
 
-    if (!isValidPassword(newPassword)) {
-      setForgotPasswordError('New password must be at least 6 characters.')
+    if (!getRecoveryPasswordRules(newPassword).every((rule) => rule.valid)) {
+      setForgotPasswordError('Use at least 8 characters, including a letter, a number, and a special character.')
       return
     }
 
@@ -1264,6 +1275,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       setForgotOtp('')
       setForgotNewPassword('')
       setForgotConfirmPassword('')
+      setShowForgotPassword(false)
+      setShowForgotConfirmPassword(false)
       setIsOtpRequested(false)
 
       setAdminLoginIdentifier(email || schoolId)
@@ -1397,8 +1410,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       return
     }
 
-    if (!isValidPassword(password)) {
-      setSignUpError('Password must be at least 6 characters.')
+    if (!signUpPasswordRules.every((rule) => rule.valid)) {
+      setSignUpError('Use at least 8 characters, including a letter, a number, and a special character.')
       return
     }
 
@@ -1435,6 +1448,8 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
       setSignUpPhoneNumber('')
       setSignUpPassword('')
       setSignUpConfirmPassword('')
+      setShowSignUpPassword(false)
+      setShowSignUpConfirmPassword(false)
     } catch {
       setSignUpError('Dili makompleto ang pagrehistro karon. Palihog sulayi pag-usab o kontaka ang Scholarship Office.')
     } finally {
@@ -1530,7 +1545,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
             onClick={() => { setGranteeSearchGuidance(''); setIsAccountVerificationOpen(true) }}
             type="button"
           >
-            SIGN IN
+            LOGIN
           </button>
         </div>
       </header>
@@ -1599,15 +1614,15 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
 
               <a
                 className="scholarship-showcase__image-link"
-                href={scholarshipOfficeBanner}
+                href={bannerSrc}
                 rel="noreferrer"
                 target="_blank"
                 title="Open the Scholarship Office banner in full size"
               >
                 <img
-                  alt="IBACMI Scholarship Office banner featuring the scholarship coordinator and students assistant"
+                  alt={landingBanner?.title || 'IBACMI Scholarship Office banner'}
                   decoding="async"
-                  src={scholarshipOfficeBanner}
+                  src={bannerSrc}
                 />
                 <span className="scholarship-showcase__view">
                   <span className="material-symbols-outlined" aria-hidden="true">
@@ -2926,32 +2941,53 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                 />
               </label>
 
-              <label className="form-field">
+              <label className="form-field auth-password-field">
                 <span>Password</span>
-                <input
-                  autoComplete="new-password"
-                  name="signUpPassword"
-                  placeholder="Create password"
-                  required
-                  type="password"
-                  minLength={6}
-                  value={signUpPassword}
-                  onChange={(event) => setSignUpPassword(event.target.value)}
-                />
+                <div className="auth-password-input">
+                  <input
+                    autoComplete="new-password"
+                    name="signUpPassword"
+                    placeholder="Create a strong password"
+                    required
+                    type={showSignUpPassword ? 'text' : 'password'}
+                    minLength={8}
+                    value={signUpPassword}
+                    aria-describedby="signup-password-rules"
+                    onChange={(event) => setSignUpPassword(event.target.value)}
+                  />
+                  <button type="button" className="auth-password-toggle" aria-label={showSignUpPassword ? 'Hide password' : 'Show password'} aria-pressed={showSignUpPassword} onClick={() => setShowSignUpPassword((visible) => !visible)}>
+                    <span className="material-symbols-outlined" aria-hidden="true">{showSignUpPassword ? 'visibility_off' : 'visibility'}</span>
+                    <span>{showSignUpPassword ? 'Hide' : 'Show'}</span>
+                  </button>
+                </div>
               </label>
 
-              <label className="form-field">
+              <div className="auth-password-rules auth-full-field" id="signup-password-rules" aria-live="polite">
+                <strong>Password requirements</strong>
+                <ul>{signUpPasswordRules.map((rule) => <li key={rule.id} className={rule.valid ? 'is-valid' : ''}>
+                  <span className="material-symbols-outlined" aria-hidden="true">{rule.valid ? 'check_circle' : 'radio_button_unchecked'}</span>
+                  {rule.label}
+                </li>)}</ul>
+              </div>
+
+              <label className="form-field auth-password-field">
                 <span>Confirm Password</span>
-                <input
-                  autoComplete="new-password"
-                  name="signUpConfirmPassword"
-                  placeholder="Confirm password"
-                  required
-                  type="password"
-                  minLength={6}
-                  value={signUpConfirmPassword}
-                  onChange={(event) => setSignUpConfirmPassword(event.target.value)}
-                />
+                <div className="auth-password-input">
+                  <input
+                    autoComplete="new-password"
+                    name="signUpConfirmPassword"
+                    placeholder="Re-enter your password"
+                    required
+                    type={showSignUpConfirmPassword ? 'text' : 'password'}
+                    minLength={8}
+                    value={signUpConfirmPassword}
+                    onChange={(event) => setSignUpConfirmPassword(event.target.value)}
+                  />
+                  <button type="button" className="auth-password-toggle" aria-label={showSignUpConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'} aria-pressed={showSignUpConfirmPassword} onClick={() => setShowSignUpConfirmPassword((visible) => !visible)}>
+                    <span className="material-symbols-outlined" aria-hidden="true">{showSignUpConfirmPassword ? 'visibility_off' : 'visibility'}</span>
+                    <span>{showSignUpConfirmPassword ? 'Hide' : 'Show'}</span>
+                  </button>
+                </div>
               </label>
 
               <div className="auth-note-box auth-full-field">
@@ -3065,37 +3101,18 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
             </div>
 
             <div className="modal-body admin-login-body auth-form-grid">
-              <label className="form-field">
-                <span>Email address</span>
+              <label className="form-field auth-full-field">
+                <span>Email address or School ID</span>
                 <input
-                  autoComplete="email"
-                  inputMode="email"
-                  name="forgotEmail"
-                  placeholder="Enter valid email address"
-                  required={!forgotSchoolId.trim()}
-                  type="email"
-                  disabled={forgotSchoolId.trim().length > 0 || isRequestingOtp || isChangingPassword}
-                  value={forgotEmail}
-                  onChange={handleForgotEmailChange}
-                />
-              </label>
-
-              <label className="form-field">
-                <span>School ID</span>
-                <input
-                  autoComplete="off"
-                  name="forgotSchoolId"
-                  placeholder="Enter School ID"
+                  autoComplete="username"
+                  name="forgotIdentity"
+                  placeholder="Enter your email address or School ID"
                   required
                   type="text"
-                  minLength={4}
-                  maxLength={30}
-                  pattern="[A-Za-z0-9-]{4,30}"
-                  title="School ID must be 4 to 30 characters and may only contain letters, numbers, and hyphens."
-                  required={!forgotEmail.trim()}
-                  disabled={forgotEmail.trim().length > 0 || isRequestingOtp || isChangingPassword}
-                  value={forgotSchoolId}
-                  onChange={handleForgotSchoolIdChange}
+                  maxLength={254}
+                  disabled={isRequestingOtp || isChangingPassword}
+                  value={forgotIdentity}
+                  onChange={handleForgotIdentityChange}
                 />
               </label>
 
@@ -3129,6 +3146,7 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                   <label className="form-field">
                     <span>OTP Code</span>
                     <input
+                      ref={forgotOtpInputRef}
                       autoComplete="one-time-code"
                       inputMode="numeric"
                       name="forgotOtp"
@@ -3141,32 +3159,53 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
                     />
                   </label>
 
-                  <label className="form-field">
+                  <label className="form-field recovery-password-field">
                     <span>New Password</span>
-                    <input
-                      autoComplete="new-password"
-                      name="forgotNewPassword"
-                      placeholder="Enter new password"
-                      required
-                      type="password"
-                      minLength={6}
-                      value={forgotNewPassword}
-                      onChange={(event) => setForgotNewPassword(event.target.value)}
-                    />
+                    <div className="auth-password-input">
+                      <input
+                        autoComplete="new-password"
+                        name="forgotNewPassword"
+                        placeholder="Create a strong password"
+                        required
+                        type={showForgotPassword ? 'text' : 'password'}
+                        minLength={8}
+                        value={forgotNewPassword}
+                        aria-describedby="auth-password-rules"
+                        onChange={(event) => setForgotNewPassword(event.target.value)}
+                      />
+                      <button type="button" className="auth-password-toggle" aria-label={showForgotPassword ? 'Hide new password' : 'Show new password'} aria-pressed={showForgotPassword} onClick={() => setShowForgotPassword((visible) => !visible)}>
+                        <span className="material-symbols-outlined" aria-hidden="true">{showForgotPassword ? 'visibility_off' : 'visibility'}</span>
+                        <span>{showForgotPassword ? 'Hide' : 'Show'}</span>
+                      </button>
+                    </div>
                   </label>
+
+                  <div className="auth-password-rules auth-full-field" id="auth-password-rules" aria-live="polite">
+                    <strong>Password requirements</strong>
+                    <ul>{recoveryPasswordRules.map((rule) => <li key={rule.id} className={rule.valid ? 'is-valid' : ''}>
+                      <span className="material-symbols-outlined" aria-hidden="true">{rule.valid ? 'check_circle' : 'radio_button_unchecked'}</span>
+                      {rule.label}
+                    </li>)}</ul>
+                  </div>
 
                   <label className="form-field auth-full-field">
                     <span>Confirm New Password</span>
-                    <input
-                      autoComplete="new-password"
-                      name="forgotConfirmPassword"
-                      placeholder="Confirm new password"
-                      required
-                      type="password"
-                      minLength={6}
-                      value={forgotConfirmPassword}
-                      onChange={(event) => setForgotConfirmPassword(event.target.value)}
-                    />
+                    <div className="auth-password-input">
+                      <input
+                        autoComplete="new-password"
+                        name="forgotConfirmPassword"
+                        placeholder="Re-enter your new password"
+                        required
+                        type={showForgotConfirmPassword ? 'text' : 'password'}
+                        minLength={8}
+                        value={forgotConfirmPassword}
+                        onChange={(event) => setForgotConfirmPassword(event.target.value)}
+                      />
+                      <button type="button" className="auth-password-toggle" aria-label={showForgotConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'} aria-pressed={showForgotConfirmPassword} onClick={() => setShowForgotConfirmPassword((visible) => !visible)}>
+                        <span className="material-symbols-outlined" aria-hidden="true">{showForgotConfirmPassword ? 'visibility_off' : 'visibility'}</span>
+                        <span>{showForgotConfirmPassword ? 'Hide' : 'Show'}</span>
+                      </button>
+                    </div>
                   </label>
                 </>
               )}
@@ -3271,6 +3310,94 @@ const authResponsiveStyles = `
 
 .auth-full-field {
   grid-column: 1 / -1;
+}
+
+.auth-password-input {
+  position: relative;
+}
+
+.auth-password-input input {
+  padding-right: 92px;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 9px;
+  transform: translateY(-50%);
+  border: 1px solid #f1dfd2;
+  border-radius: 9px;
+  background: #fffaf5;
+  color: #8b4a22;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.auth-password-toggle:hover {
+  border-color: #eeb98f;
+  background: #fff1e5;
+  color: #bd4f0a;
+}
+
+.auth-password-toggle .material-symbols-outlined {
+  font-size: 17px;
+}
+
+.auth-password-rules {
+  padding: 14px 16px;
+  border: 1px solid #f0e0d3;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fffaf5, #fff);
+  box-shadow: 0 6px 18px rgba(101, 52, 20, .06);
+}
+
+.auth-password-rules > strong {
+  display: block;
+  margin-bottom: 10px;
+  color: #53372b;
+  font-size: 12px;
+  letter-spacing: .02em;
+}
+
+.auth-password-rules ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-password-rules li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #8a7c73;
+  font-size: 11px;
+  font-weight: 650;
+  transition: color 160ms ease;
+}
+
+.auth-password-rules li .material-symbols-outlined {
+  color: #c5b6aa;
+  font-size: 17px;
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.auth-password-rules li.is-valid {
+  color: #16724f;
+}
+
+.auth-password-rules li.is-valid .material-symbols-outlined {
+  color: #11a36a;
+  transform: scale(1.06);
 }
 
 .quick-action-form-grid {
@@ -3866,6 +3993,10 @@ const authResponsiveStyles = `
   .auth-form-grid {
     grid-template-columns: 1fr;
     gap: 14px;
+  }
+
+  .auth-password-rules ul {
+    grid-template-columns: 1fr;
   }
 
   .quick-action-form-grid {

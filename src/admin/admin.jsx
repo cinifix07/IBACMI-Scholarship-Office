@@ -10,6 +10,8 @@ import AdminSidebar from './AdminSidebar.jsx'
 import BillingManagement from './BillingManagement.jsx'
 import Form2Management from './Form2Management.jsx'
 import DocumentationManagement from './DocumentationManagement.jsx'
+import UserSatisfactionManagement from './UserSatisfactionManagement.jsx'
+import UserSatisfactionPrompt from '../survey/UserSatisfactionPrompt.jsx'
 import StudentSupport from './StudentSupport.jsx'
 import DownloadBatchModal from './DownloadBatchModal.jsx'
 import NoIdListModal from './NoIdListModal.jsx'
@@ -482,6 +484,7 @@ function Admin({ adminSession, onLogout }) {
   const [isBillingOpen, setIsBillingOpen] = useState(false)
   const [isForm2Open, setIsForm2Open] = useState(false)
   const [isDocumentationOpen, setIsDocumentationOpen] = useState(false)
+  const [isUserSatisfactionOpen, setIsUserSatisfactionOpen] = useState(false)
   const [activeSection, setActiveSection] = useState('dashboard')
   const [scrollProgress, setScrollProgress] = useState(0)
   const [isLogsOpen, setIsLogsOpen] = useState(false)
@@ -520,6 +523,7 @@ function Admin({ adminSession, onLogout }) {
   const [isAddRecordOpen, setIsAddRecordOpen] = useState(false)
   const [isBatchExportOpen, setIsBatchExportOpen] = useState(false)
   const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false)
+  const [selectedDeleteSchoolYear, setSelectedDeleteSchoolYear] = useState('')
   const [isSchoolIdDownloadOpen, setIsSchoolIdDownloadOpen] = useState(false)
   const [isNoIdListOpen, setIsNoIdListOpen] = useState(false)
   const [selectedSchoolIdDownloadYear, setSelectedSchoolIdDownloadYear] = useState('')
@@ -592,6 +596,7 @@ function Admin({ adminSession, onLogout }) {
 
   const isAnyModalOpen =
     isLogsOpen ||
+    isUserSatisfactionOpen ||
     isArchiveOpen ||
     isQuickActionsOpen ||
     isUserManagementOpen ||
@@ -635,6 +640,9 @@ function Admin({ adminSession, onLogout }) {
   const archiveRows = useMemo(() => archivedItems ?? [], [archivedItems])
   const applicantRows = useMemo(() => applicants ?? [], [applicants])
   const studentAccountRows = useMemo(() => studentAccounts ?? [], [studentAccounts])
+  const studentAccountsById = useMemo(() => new Map(studentAccountRows
+    .filter((account) => String(account.schoolId ?? '').trim())
+    .map((account) => [String(account.schoolId).trim().toLowerCase(), account])), [studentAccountRows])
   const portalApplicationYear = applicantPortal?.applicationYear
   const activeApplicantYear = String(portalApplicationYear ?? new Date().getFullYear())
   const applicantCourseCounts = useQuery(
@@ -744,26 +752,6 @@ function Admin({ adminSession, onLogout }) {
       return secondStart - firstStart || secondYear.localeCompare(firstYear)
     })
   }, [granteeRows])
-
-  const batchExportRows = useMemo(() => {
-    return availableBatches.map((batchId) => {
-      const batchRecords = granteeRows.filter((record) => {
-        return String(record.batchId ?? '').trim() === batchId
-      })
-      const batchStudentIds = new Set(
-        batchRecords.map((record) => String(record.studentId ?? '').trim().toLowerCase()),
-      )
-      const accountCount = studentAccountRows.filter((account) => {
-        return batchStudentIds.has(String(account.schoolId ?? '').trim().toLowerCase())
-      }).length
-
-      return {
-        accountCount,
-        batchId,
-        recordCount: batchRecords.length,
-      }
-    })
-  }, [availableBatches, granteeRows, studentAccountRows])
 
   const selectedCourseApplicants = useMemo(() => {
     const selectedCourse = selectedUnifastCourse.trim().toLowerCase()
@@ -1009,16 +997,28 @@ function Admin({ adminSession, onLogout }) {
     filteredArchiveRows.length === 0 ? 0 : firstArchiveIndex + 1
   const archiveShowingEnd = firstArchiveIndex + currentArchivedItems.length
 
-  const totalBatchExportPages = Math.max(1, Math.ceil(batchExportRows.length / batchExportsPerPage))
+  const deleteBatchRows = useMemo(() => {
+    if (!selectedDeleteSchoolYear) return []
+    const counts = new Map()
+    for (const record of granteeRows) {
+      if (String(record.schoolYear ?? '').trim() !== selectedDeleteSchoolYear) continue
+      const batchId = String(record.batchId ?? '').trim()
+      if (batchId) counts.set(batchId, (counts.get(batchId) || 0) + 1)
+    }
+    return [...counts].map(([batchId, recordCount]) => ({ batchId, recordCount }))
+      .sort((a, b) => a.batchId.localeCompare(b.batchId, 'en', { numeric: true }))
+  }, [selectedDeleteSchoolYear, granteeRows])
+
+  const totalBatchExportPages = Math.max(1, Math.ceil(deleteBatchRows.length / batchExportsPerPage))
   const activeBatchExportPage = Math.min(currentBatchExportPage, totalBatchExportPages)
   const firstBatchExportIndex = (activeBatchExportPage - 1) * batchExportsPerPage
 
-  const currentBatchExports = batchExportRows.slice(
+  const currentBatchExports = deleteBatchRows.slice(
     firstBatchExportIndex,
     firstBatchExportIndex + batchExportsPerPage,
   )
 
-  const batchExportShowingStart = batchExportRows.length === 0 ? 0 : firstBatchExportIndex + 1
+  const batchExportShowingStart = deleteBatchRows.length === 0 ? 0 : firstBatchExportIndex + 1
   const batchExportShowingEnd = firstBatchExportIndex + currentBatchExports.length
 
   const totalSchoolIdDownloadPages = Math.max(
@@ -1532,6 +1532,8 @@ function Admin({ adminSession, onLogout }) {
 
   const openBatchDeleteModal = () => {
     setCurrentBatchExportPage(1)
+    setSelectedDeleteSchoolYear('')
+    setSelectedDeleteBatch(null)
     setDeleteMessage('')
     setIsBatchDeleteOpen(true)
   }
@@ -1541,6 +1543,7 @@ function Admin({ adminSession, onLogout }) {
 
     setIsBatchDeleteOpen(false)
     setSelectedDeleteBatch(null)
+    setSelectedDeleteSchoolYear('')
   }
 
   const openQuickActions = () => {
@@ -1691,18 +1694,19 @@ function Admin({ adminSession, onLogout }) {
     if (!selectedDeleteBatch) return
 
     const batchId = selectedDeleteBatch.batchId
+    const schoolYear = selectedDeleteBatch.schoolYear
     const batchRecordIds = granteeRows
-      .filter((record) => String(record.batchId ?? '').trim() === batchId)
+      .filter((record) => String(record.batchId ?? '').trim() === batchId && String(record.schoolYear ?? '').trim() === schoolYear)
       .map((record) => record._id)
 
     if (batchRecordIds.length === 0) {
-      setDeleteMessage('No records found for this batch.')
+      setDeleteMessage(`No records found for Batch ${batchId} in School Year ${schoolYear}.`)
       setSelectedDeleteBatch(null)
       return
     }
 
     setIsDeletingRecords(true)
-    setDeleteMessage(`Deleting batch ${batchId}...`)
+    setDeleteMessage(`Deleting batch ${batchId} for School Year ${schoolYear}...`)
 
     try {
       const result = await deleteAllInfoRecords({
@@ -1715,10 +1719,11 @@ function Admin({ adminSession, onLogout }) {
       setDeleteMessage(
         `${result?.deleted ?? batchRecordIds.length} record${
           (result?.deleted ?? batchRecordIds.length) === 1 ? '' : 's'
-        } deleted from batch ${batchId}.`,
+        } deleted from batch ${batchId} for School Year ${schoolYear}.`,
       )
       setSelectedDeleteBatch(null)
       setIsBatchDeleteOpen(false)
+      setSelectedDeleteSchoolYear('')
       setCurrentGranteePage(1)
     } catch (error) {
       setDeleteMessage(userErrorMessage(error, 'Unable to delete batch records.', 'admin.admin'))
@@ -1811,6 +1816,8 @@ function Admin({ adminSession, onLogout }) {
       setIsForm2Open(true)
     } else if (item === 'documentation') {
       setIsDocumentationOpen(true)
+    } else if (item === 'satisfaction') {
+      setIsUserSatisfactionOpen(true)
     }
   }
 
@@ -1941,7 +1948,7 @@ function Admin({ adminSession, onLogout }) {
       {allInfoRecords===undefined&&<IBACMILoader variant="compact" message="Loading dashboard information…" />}
 
       <AdminSidebar
-        activeItem={isDocumentationOpen ? 'documentation' : isForm2Open ? 'form2' : isBillingOpen ? 'billing' : isQuickActionsOpen ? 'support' : isUserManagementOpen ? 'users' : isArchiveOpen ? 'archive' : isLogsOpen ? 'logs' : (isUnifastPortalConfirmOpen || isUnifastPortalCoursesOpen || isApplicantYearOpen || selectedUnifastCourse || isApplicantDownloadOpen) ? 'portal' : activeSection}
+        activeItem={isUserSatisfactionOpen ? 'satisfaction' : isDocumentationOpen ? 'documentation' : isForm2Open ? 'form2' : isBillingOpen ? 'billing' : isQuickActionsOpen ? 'support' : isUserManagementOpen ? 'users' : isArchiveOpen ? 'archive' : isLogsOpen ? 'logs' : (isUnifastPortalConfirmOpen || isUnifastPortalCoursesOpen || isApplicantYearOpen || selectedUnifastCourse || isApplicantDownloadOpen) ? 'portal' : activeSection}
         onNavigate={handleSidebarNavigate}
         onLogout={handleAdminLogout}
       />
@@ -2000,12 +2007,12 @@ function Admin({ adminSession, onLogout }) {
 
               <button
                 className="admin-button admin-button--danger"
-                disabled={availableBatches.length === 0}
+                disabled={availableSchoolYears.length === 0}
                 onClick={openBatchDeleteModal}
                 title={
-                  availableBatches.length === 0
-                    ? 'No batches available to delete'
-                    : 'Choose a batch to delete'
+                  availableSchoolYears.length === 0
+                    ? 'No school years with batches are available to delete'
+                    : 'Choose a school year, then choose a batch to delete'
                 }
                 type="button"
               >
@@ -2100,6 +2107,8 @@ function Admin({ adminSession, onLogout }) {
                     <th>Last Name</th>
                     <th>First Name</th>
                     <th>MI.</th>
+                    <th>Course</th>
+                    <th>Year</th>
                     <th>Batch No.</th>
                     <th>Status</th>
                     <th>Semester</th>
@@ -2112,7 +2121,7 @@ function Admin({ adminSession, onLogout }) {
                 <tbody>
                   {allInfoRecords === undefined && (
                     <tr>
-                      <td className="admin-empty-state" colSpan={12}>
+                      <td className="admin-empty-state" colSpan={14}>
                         <IBACMILoader variant="table" message="Fetching official grantee records…" />
                       </td>
                     </tr>
@@ -2120,7 +2129,7 @@ function Admin({ adminSession, onLogout }) {
 
                   {allInfoRecords?.length === 0 && (
                     <tr>
-                      <td className="admin-empty-state" colSpan={12}>
+                      <td className="admin-empty-state" colSpan={14}>
                         No grantee records yet. Upload a CSV file to add records.
                       </td>
                     </tr>
@@ -2128,7 +2137,7 @@ function Admin({ adminSession, onLogout }) {
 
                   {allInfoRecords && allInfoRecords.length > 0 && filteredGranteeRows.length === 0 && (
                     <tr>
-                      <td className="admin-empty-state" colSpan={12}>
+                      <td className="admin-empty-state" colSpan={14}>
                         No matching record found.
                       </td>
                     </tr>
@@ -2149,6 +2158,14 @@ function Admin({ adminSession, onLogout }) {
                       <td data-label="First Name">{grantee.firstName || '—'}</td>
 
                       <td data-label="MI.">{grantee.middleInitial || '—'}</td>
+
+                      <td className="admin-course-cell" data-label="Course">
+                        {studentAccountsById.get(String(grantee.studentId ?? '').trim().toLowerCase())?.course || '—'}
+                      </td>
+
+                      <td data-label="Year">
+                        {studentAccountsById.get(String(grantee.studentId ?? '').trim().toLowerCase())?.yearLevel || '—'}
+                      </td>
 
                       <td className="admin-batch-cell" data-label="Batch No.">
                         {grantee.batchId}
@@ -2280,6 +2297,8 @@ function Admin({ adminSession, onLogout }) {
       {isBillingOpen && <BillingManagement sessionToken={adminSession?.sessionToken} onClose={() => setIsBillingOpen(false)} />}
       {isForm2Open && <Form2Management sessionToken={adminSession?.sessionToken} onClose={() => setIsForm2Open(false)} onOpenBilling={() => { setIsForm2Open(false); setIsBillingOpen(true) }} />}
       {isDocumentationOpen && <DocumentationManagement sessionToken={adminSession?.sessionToken} onClose={() => setIsDocumentationOpen(false)} />}
+      {isUserSatisfactionOpen && <UserSatisfactionManagement sessionToken={adminSession?.sessionToken} onClose={() => setIsUserSatisfactionOpen(false)} />}
+      <UserSatisfactionPrompt sessionToken={adminSession?.sessionToken} userRole="admin" />
 
       {isLogsOpen && (
         <div
@@ -2637,8 +2656,8 @@ function Admin({ adminSession, onLogout }) {
             <div className="admin-modal-header">
               <div>
                 <p className="admin-modal-kicker">Delete Batch</p>
-                <h2 id="admin-batch-delete-title">Choose Batch</h2>
-                <p>Select a batch to delete all information records under that batch.</p>
+                <h2 id="admin-batch-delete-title">{selectedDeleteSchoolYear ? 'Choose Batch' : 'Choose Academic Year'}</h2>
+                <p>{selectedDeleteSchoolYear ? `Select a batch from School Year ${selectedDeleteSchoolYear} to continue.` : 'Select a school year first to see its batches.'}</p>
               </div>
 
               <button
@@ -2652,25 +2671,34 @@ function Admin({ adminSession, onLogout }) {
               </button>
             </div>
 
-            <div className="admin-school-year-downloads">
+            <label className="admin-delete-year-field">
+              <span>Academic Year</span>
+              <select aria-label="Select school year for batch deletion" value={selectedDeleteSchoolYear} disabled={isDeletingRecords} onChange={(event) => { setSelectedDeleteSchoolYear(event.target.value); setSelectedDeleteBatch(null); setCurrentBatchExportPage(1) }}>
+                <option value="">Choose a school year</option>
+                {availableSchoolYears.map((schoolYear) => <option key={schoolYear} value={schoolYear}>{schoolYear}</option>)}
+              </select>
+            </label>
+
+            {selectedDeleteSchoolYear ? <div className="admin-school-year-downloads">
               {currentBatchExports.map(({ batchId, recordCount }) => (
                 <button
                   className="admin-school-year-button admin-school-year-button--danger"
                   disabled={isDeletingRecords}
                   key={batchId}
-                  onClick={() => setSelectedDeleteBatch({ batchId, recordCount })}
+                  onClick={() => setSelectedDeleteBatch({ batchId, recordCount, schoolYear: selectedDeleteSchoolYear })}
                   type="button"
                 >
                   <span>{batchId}</span>
                   <strong>{recordCount} {recordCount === 1 ? 'record' : 'records'}</strong>
                 </button>
               ))}
-            </div>
+              {!deleteBatchRows.length && <p className="admin-empty-state">No batches are available for this school year.</p>}
+            </div> : <p className="admin-empty-state admin-delete-year-prompt">Choose a school year to display its batches.</p>}
 
-            <div className="admin-pagination admin-batch-export-pagination">
+            {selectedDeleteSchoolYear && <div className="admin-pagination admin-batch-export-pagination">
               <p>
                 Showing <strong>{batchExportShowingStart}</strong>-<strong>{batchExportShowingEnd}</strong>{' '}
-                of <strong>{batchExportRows.length}</strong> batches
+                of <strong>{deleteBatchRows.length}</strong> batches
               </p>
 
               <div className="admin-pagination__buttons">
@@ -2711,7 +2739,7 @@ function Admin({ adminSession, onLogout }) {
                   <span className="material-symbols-outlined">chevron_right</span>
                 </button>
               </div>
-            </div>
+            </div>}
 
             <div className="admin-upload-actions">
               <button
@@ -2747,8 +2775,8 @@ function Admin({ adminSession, onLogout }) {
             <div className="admin-modal-header">
               <div>
                 <p className="admin-modal-kicker">Confirm Delete</p>
-                <h2 id="admin-batch-delete-confirm-title">Delete this batch information?</h2>
-                <p>Are you sure you want to delete this batch information?</p>
+                <h2 id="admin-batch-delete-confirm-title">Delete this batch?</h2>
+                <p>Confirm the batch and academic year before deleting.</p>
               </div>
 
               <button
@@ -2764,9 +2792,10 @@ function Admin({ adminSession, onLogout }) {
 
             <div className="admin-confirm-body">
               <strong>{selectedDeleteBatch.batchId}</strong>
+              <p>Academic Year: <strong>{selectedDeleteBatch.schoolYear}</strong></p>
               <p>
                 This will move {selectedDeleteBatch.recordCount}{' '}
-                {selectedDeleteBatch.recordCount === 1 ? 'record' : 'records'} from this batch to
+                {selectedDeleteBatch.recordCount === 1 ? 'record' : 'records'} from this batch and school year to
                 the archive, where they can be restored.
               </p>
             </div>
@@ -5096,7 +5125,7 @@ const adminStyles = `
 
 .admin-table-card table {
   width: 100%;
-  min-width: 1460px;
+  min-width: 1600px;
   border-collapse: collapse;
   text-align: left;
 }
@@ -5139,6 +5168,12 @@ const adminStyles = `
 .admin-batch-cell {
   color: var(--admin-text);
   font-weight: 700;
+}
+
+.admin-course-cell {
+  min-width: 190px;
+  max-width: 250px;
+  overflow-wrap: anywhere;
 }
 
 .admin-award-cell {
@@ -5586,6 +5621,42 @@ const adminStyles = `
   display: grid;
   gap: 12px;
   padding: 22px 24px;
+}
+
+.admin-delete-year-field {
+  display: grid;
+  gap: 8px;
+  padding: 20px 24px 0;
+  color: var(--admin-text);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.admin-delete-year-field select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--admin-outline);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--admin-text);
+  font: inherit;
+}
+
+.admin-delete-year-field select:focus-visible {
+  outline: 3px solid rgba(245, 108, 18, 0.2);
+  border-color: var(--admin-primary);
+}
+
+.admin-delete-year-prompt {
+  height: auto;
+  padding: 26px 24px;
+  text-align: center;
+}
+
+.admin-school-year-downloads .admin-empty-state {
+  height: auto;
+  padding: 18px;
 }
 
 .admin-applicant-portal-controls {
@@ -7878,6 +7949,10 @@ const adminStyles = `
     text-transform: uppercase;
   }
 
+  .admin-table-card td.admin-course-cell {
+    max-width: none;
+  }
+
   .admin-status,
   .admin-row-actions {
     justify-self: end;
@@ -7974,6 +8049,10 @@ const adminStyles = `
 
   .admin-school-year-downloads {
     padding: 18px;
+  }
+
+  .admin-delete-year-field {
+    padding: 18px 18px 0;
   }
 
   .admin-school-year-button {

@@ -12,7 +12,7 @@ export function accountsFixture() {
     const studentId = `00${String(i).padStart(4, '0')}`
     data.tables.admins.push({ _id: `student-${i}`, schoolId: studentId, email: `student${i}@example.invalid`, phoneNumber: '09123456789', facebookProfileUrl: i === 1 ? 'https://facebook.com/synthetic.account' : '', name: 'Legacy Name', role: 'student', status: 'active', password: 'SYNTHETIC-NEVER-RETURN' })
     data.tables.allinfo.push({ _id: `record-${i}`, studentId, lastName: `Family ${i}`, firstName: `Given ${i}`, middleInitial: 'M.', schoolYear: '2026-2027' })
-    data.tables.applicants.push({ _id: `applicant-${i}`, studentId, lastName: `Family ${i}`, firstName: `Given ${i}`, middleName: 'Middle', address: `Purok ${i}, Test Barangay, Test City`, applicationYear: '2026-2027' })
+    data.tables.applicants.push({ _id: `applicant-${i}`, studentId, lastName: `Family ${i}`, firstName: `Given ${i}`, middleName: 'Middle', address: `Purok ${i}, Test Barangay, Test City`, course: 'Test Course', year: '2nd Year', yearLevelCode: 2, applicationYear: '2026-2027' })
   }
   return data
 }

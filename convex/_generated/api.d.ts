@@ -11,6 +11,7 @@
 import type * as activityLogs from "../activityLogs.js";
 import type * as adminAuth from "../adminAuth.js";
 import type * as allinfo from "../allinfo.js";
+import type * as allinfoSearchRules from "../allinfoSearchRules.js";
 import type * as applicantPortal from "../applicantPortal.js";
 import type * as applicants from "../applicants.js";
 import type * as archive from "../archive.js";
@@ -33,6 +34,7 @@ import type * as studentProfile from "../studentProfile.js";
 import type * as studentProfileAuth from "../studentProfileAuth.js";
 import type * as studentProfileRules from "../studentProfileRules.js";
 import type * as support from "../support.js";
+import type * as userSatisfaction from "../userSatisfaction.js";
 import type * as validation from "../validation.js";
 import type * as validationActions from "../validationActions.js";
 import type * as validationParser from "../validationParser.js";
@@ -48,6 +50,7 @@ declare const fullApi: ApiFromModules<{
   activityLogs: typeof activityLogs;
   adminAuth: typeof adminAuth;
   allinfo: typeof allinfo;
+  allinfoSearchRules: typeof allinfoSearchRules;
   applicantPortal: typeof applicantPortal;
   applicants: typeof applicants;
   archive: typeof archive;
@@ -70,6 +73,7 @@ declare const fullApi: ApiFromModules<{
   studentProfileAuth: typeof studentProfileAuth;
   studentProfileRules: typeof studentProfileRules;
   support: typeof support;
+  userSatisfaction: typeof userSatisfaction;
   validation: typeof validation;
   validationActions: typeof validationActions;
   validationParser: typeof validationParser;
