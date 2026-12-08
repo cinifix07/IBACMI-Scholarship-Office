@@ -1,17 +1,20 @@
 import { internalMutation, mutation, query } from './_generated/server'
 import { v } from 'convex/values'
 import { archiveRecord } from './archiveHelpers'
+import { requireAdmin } from './billing'
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { sessionToken: v.string() },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
     return await ctx.db.query('activityLogs').withIndex('by_createdAt').order('desc').take(200)
   },
 })
 
 export const clearAll = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { sessionToken: v.string() },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
     const logs = await ctx.db.query('activityLogs').collect()
 
     for (const log of logs) {

@@ -63,7 +63,12 @@ export default defineSchema({
     role: v.string(),
     status: v.string(),
     resetPasswordOtp: v.optional(v.string()),
+    resetPasswordOtpHash: v.optional(v.string()),
     resetPasswordOtpExpiresAt: v.optional(v.number()),
+    resetPasswordOtpLastSentAt: v.optional(v.number()),
+    resetPasswordOtpWindowStartedAt: v.optional(v.number()),
+    resetPasswordOtpRequests: v.optional(v.number()),
+    resetPasswordOtpAttempts: v.optional(v.number()),
     createdAt: v.optional(v.number()),
     updatedAt: v.optional(v.number()),
   })
@@ -78,6 +83,8 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
   }).index('by_token', ['token']),
+  loginThrottles: defineTable({ key: v.string(), attempts: v.number(), windowStartedAt: v.number(), blockedUntil: v.optional(v.number()) })
+    .index('by_key', ['key']),
 
   supportSettings: defineTable({
     key: v.string(),
@@ -332,5 +339,5 @@ export default defineSchema({
     source: v.string(),
     status: v.string(),
     submittedAt: v.number(),
-  }).index('by_submittedAt', ['submittedAt']),
+  }).index('by_submittedAt', ['submittedAt']).index('by_email_submittedAt', ['email', 'submittedAt']),
 })

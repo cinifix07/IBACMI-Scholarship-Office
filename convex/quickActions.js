@@ -51,13 +51,19 @@ export const create = mutation({
     const middleInitial = args.middleInitial?.trim() ?? ''
     const question = args.question.replace(/\s+/g, ' ').trim()
 
-    if (!email || !studentId || !lastName || !firstName || !question) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || !studentId || !lastName || !firstName || !question) {
       throw new Error('Email, student identity, and question are required.')
     }
 
-    if (question.length > 500) {
-      throw new Error('The question must be 500 characters or fewer.')
+    if (email.length > 254 || studentId.length > 30 || !/^[A-Za-z0-9-]{4,30}$/.test(studentId) || lastName.length > 100 || firstName.length > 100 || middleInitial.length > 10 || question.length > 500) {
+      throw new Error('Check the details and keep your question under 500 characters.')
     }
+
+    if (args.source !== 'all-grantee-information-header') throw new Error('Invalid request source.')
+    const recentRequest = await ctx.db.query('quickActions')
+      .withIndex('by_email_submittedAt', q => q.eq('email', email).gte('submittedAt', Date.now() - 60 * 1000))
+      .first()
+    if (recentRequest) throw new Error('A request was recently submitted with this email. Please wait one minute and try again.')
 
     const quickActionId = await ctx.db.insert('quickActions', {
       email,
@@ -66,8 +72,8 @@ export const create = mutation({
       firstName,
       middleInitial,
       question,
-      source: args.source,
-      status: args.status,
+      source: 'all-grantee-information-header',
+      status: 'new',
       submittedAt: Date.now(),
     })
 

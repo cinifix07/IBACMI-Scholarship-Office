@@ -10,7 +10,7 @@ export const http=new Function('httpAction','internal',...Object.keys(rules),str
 export const png=fs.readFileSync(new URL('../src/assets/IBACMI.png',import.meta.url))
 export const metadata={title:'Test-only image',description:'Isolated test record',eventDate:'2026-10-01',displayOrder:0,status:'draft'}
 export function documentationFixture(){
- const tables={admins:[{_id:'admin-1',name:'Test administrator',role:'admin',status:'active'},{_id:'admin-2',name:'Other administrator',role:'admin',status:'active'}],supportSessions:[{_id:'s1',token:'test-session',adminId:'admin-1',role:'admin',expiresAt:Date.now()+1000000},{_id:'s2',token:'other-session',adminId:'admin-2',role:'admin',expiresAt:Date.now()+1000000}],documentation:[],documentationUploads:[],activityLogs:[],allinfo:[],applicants:[],archive:[]}
+ const tables={admins:[{_id:'admin-1',name:'Test administrator',role:'admin',status:'active'},{_id:'admin-2',name:'Other administrator',role:'admin',status:'active'}],supportSessions:[{_id:'s1',token:'test-session',adminId:'admin-1',role:'admin',expiresAt:Date.now()+1000000},{_id:'s2',token:'other-session',adminId:'admin-2',role:'admin',expiresAt:Date.now()+1000000}],documentation:[],documentationSettings:[],documentationUploads:[],activityLogs:[],allinfo:[],applicants:[],archive:[]}
  const files=new Map(),scheduled=[];let counter=0
  const get=id=>Object.values(tables).flat().find(r=>r._id===id)||null
  const ctx={db:{

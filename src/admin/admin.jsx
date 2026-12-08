@@ -273,11 +273,14 @@ function getFileExtension(contentType, url) {
   }
 }
 
-async function getZipFileFromGrantee(grantee, index) {
+async function getZipFileFromGrantee(grantee, index, sessionToken) {
   const downloadUrl = `${convexSiteUrl}/google-drive/file?url=${encodeURIComponent(
     grantee.frontIdUrl,
   )}`
-  const response = await fetch(downloadUrl, { signal: AbortSignal.timeout(120000) })
+  const response = await fetch(downloadUrl, {
+    headers: { Authorization: `Bearer ${sessionToken}` },
+    signal: AbortSignal.timeout(120000),
+  })
 
   if (!response.ok) {
     throw new Error(`Unable to download School ID file for ${grantee.studentId || 'student'}.`)
@@ -568,9 +571,9 @@ function Admin({ adminSession, onLogout }) {
     adminSession?.sessionToken ? { sessionToken: adminSession.sessionToken } : 'skip',
   )
   const logoutSupportSession = useMutation(api.support.logout)
-  const activityLogs = useQuery(api.activityLogs.list)
-  const archivedItems = useQuery(api.archive.list, isArchiveOpen ? {} : 'skip')
-  const allInfoRecords = useQuery(api.allinfo.list, { refreshVersion: granteeRefreshVersion })
+  const activityLogs = useQuery(api.activityLogs.list, adminSession?.sessionToken ? { sessionToken: adminSession.sessionToken } : 'skip')
+  const archivedItems = useQuery(api.archive.list, isArchiveOpen && adminSession?.sessionToken ? { sessionToken: adminSession.sessionToken } : 'skip')
+  const allInfoRecords = useQuery(api.allinfo.list, adminSession?.sessionToken ? { sessionToken: adminSession.sessionToken, refreshVersion: granteeRefreshVersion } : 'skip')
   const applicants = useQuery(
     api.applicants.list,
     adminSession?.sessionToken ? { sessionToken: adminSession.sessionToken } : 'skip',
@@ -1183,7 +1186,7 @@ function Admin({ adminSession, onLogout }) {
 
       for (const [index, grantee] of matchingFiles.entries()) {
         try {
-          const zipFile = await getZipFileFromGrantee(grantee, index)
+          const zipFile = await getZipFileFromGrantee(grantee, index, adminSession.sessionToken)
           zipFiles.push(zipFile)
         } catch (error) {
           logSanitizedError(error, 'admin.admin')
@@ -1367,7 +1370,7 @@ function Admin({ adminSession, onLogout }) {
     setIsClearingActivityLogs(true)
 
     try {
-      await clearAllActivityLogs({})
+      await clearAllActivityLogs({ sessionToken: adminSession.sessionToken })
       setCurrentLogPage(1)
     } catch (error) {
       window.alert(userErrorMessage(error, 'Unable to clear activity logs.', 'admin.admin'))
@@ -1388,7 +1391,7 @@ function Admin({ adminSession, onLogout }) {
     setArchiveMessage('')
 
     try {
-      await restoreArchivedItem({ id: item._id })
+      await restoreArchivedItem({ id: item._id, sessionToken: adminSession.sessionToken })
       setArchiveMessage(`${item.sourceLabel || 'Item'} restored successfully.`)
     } catch (error) {
       setArchiveMessage(userErrorMessage(error, 'Unable to restore this item.', 'admin.admin'))
@@ -1409,7 +1412,7 @@ function Admin({ adminSession, onLogout }) {
     setArchiveMessage('')
 
     try {
-      await removeArchivedItem({ id: item._id })
+      await removeArchivedItem({ id: item._id, sessionToken: adminSession.sessionToken })
       setArchiveMessage(`${item.sourceLabel || 'Item'} permanently deleted.`)
     } catch (error) {
       setArchiveMessage(
@@ -1629,6 +1632,7 @@ function Admin({ adminSession, onLogout }) {
 
     try {
       await updateAllInfoRecord({
+        sessionToken: adminSession.sessionToken,
         id: selectedGranteeRecord._id,
         ...editGranteeForm,
       })
@@ -1674,6 +1678,7 @@ function Admin({ adminSession, onLogout }) {
 
     try {
       const result = await deleteAllInfoRecords({
+        sessionToken: adminSession.sessionToken,
         ids: selectedGranteeIds,
       })
 
@@ -1710,6 +1715,7 @@ function Admin({ adminSession, onLogout }) {
 
     try {
       const result = await deleteAllInfoRecords({
+        sessionToken: adminSession.sessionToken,
         ids: batchRecordIds,
       })
 
@@ -1766,7 +1772,7 @@ function Admin({ adminSession, onLogout }) {
         return
       }
 
-      const result = await createAllInfoRecords({ records })
+      const result = await createAllInfoRecords({ sessionToken: adminSession.sessionToken, records })
 
       setUploadMessage(
         `${result.inserted} record${result.inserted === 1 ? '' : 's'} saved to allinfo.`,

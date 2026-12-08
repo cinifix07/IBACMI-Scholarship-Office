@@ -1,7 +1,7 @@
 import { userErrorMessage } from '../errors/errorBus.js'
 import IBACMILoader from '../components/IBACMILoader.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery } from '../errors/convex.js'
+import { useAction, useMutation, useQuery } from '../errors/convex.js'
 import { api } from '../../convex/_generated/api'
 import quickActionsData from '../../data.json'
 import ibacmiLogo from '../assets/IBACMI.png'
@@ -288,12 +288,12 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
 
   const rowsPerPage = 6
 
-  const createApplicant = useMutation(api.applicants.create)
+  const createApplicant = useAction(api.applicants.create)
   const generateApplicantUploadUrl = useMutation(api.applicants.generateUploadUrl)
   const createQuickAction = useMutation(api.quickActions.create)
   const loginAdmin = useMutation(api.adminAuth.login)
   const registerAdmin = useMutation(api.adminAuth.register)
-  const requestPasswordResetOtp = useMutation(api.adminAuth.requestPasswordResetOtp)
+  const requestPasswordResetOtp = useAction(api.adminAuth.requestPasswordResetOtp)
   const changePasswordWithOtp = useMutation(api.adminAuth.changePasswordWithOtp)
   const allInfoRecords = useQuery(
     api.allinfo.searchPublic,
@@ -1190,9 +1190,9 @@ function AllLanding({ initialSignIn = false, onAdminLoginSuccess, onStudentRegis
         return
       }
 
-      setForgotOtp(String(result.otp || '').replace(/\D/g, '').slice(0, 8))
+      setForgotOtp('')
       setIsOtpRequested(true)
-      setForgotPasswordSuccess('OTP entered automatically. It expires in 10 minutes.')
+      setForgotPasswordSuccess(result.message || 'Check your registered phone for the verification code.')
       window.requestAnimationFrame(() => forgotOtpInputRef.current?.focus())
     } catch (error) {
       setForgotPasswordError(

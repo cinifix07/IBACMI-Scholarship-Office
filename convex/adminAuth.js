@@ -1,9 +1,11 @@
 import { v } from 'convex/values'
 import { archiveRecord } from './archiveHelpers'
-import { mutation, query } from './_generated/server'
+import { action, internalMutation, internalQuery, mutation, query } from './_generated/server'
+import { internal } from './_generated/api'
 import { requireStudentOwnership, requireProfileEditable } from './studentProfileAuth'
 import { requireAdmin } from './billing'
 import { studentAccountView } from './studentAccountRules'
+import { hashPassword, verifyPassword } from './passwords'
 
 async function logActivity(ctx, log) {
   await ctx.db.insert('activityLogs', {
@@ -28,7 +30,36 @@ function meetsRecoveryPasswordRules(password) {
 }
 
 function generateOtp() {
-  return String(Math.floor(100000 + Math.random() * 900000))
+  const value = crypto.getRandomValues(new Uint32Array(1))[0] % 900000
+  return String(value + 100000)
+}
+
+async function hashOtp(otp) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(otp)))
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function loginThrottleKey(identifier) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identifier)))
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function isLoginThrottled(ctx, key) {
+  const entry = await ctx.db.query('loginThrottles').withIndex('by_key', q => q.eq('key', key)).first()
+  return Boolean(entry?.blockedUntil && entry.blockedUntil > Date.now())
+}
+
+async function recordFailedLogin(ctx, key) {
+  const now = Date.now()
+  const entry = await ctx.db.query('loginThrottles').withIndex('by_key', q => q.eq('key', key)).first()
+  if (!entry || now - entry.windowStartedAt >= 15 * 60 * 1000) {
+    const values = { key, attempts: 1, windowStartedAt: now, blockedUntil: undefined }
+    if (entry) await ctx.db.patch(entry._id, values)
+    else await ctx.db.insert('loginThrottles', values)
+    return
+  }
+  const attempts = entry.attempts + 1
+  await ctx.db.patch(entry._id, { attempts, blockedUntil: attempts >= 8 ? now + 15 * 60 * 1000 : undefined })
 }
 
 export const listStudentAccounts = query({
@@ -132,6 +163,26 @@ export const deleteStudentAccount = mutation({
   },
 })
 
+export const authorizeDriveFileDownload = internalQuery({
+  args: { sessionToken: v.string(), fileId: v.string() },
+  handler: async (ctx, { sessionToken, fileId }) => {
+    await requireAdmin(ctx, sessionToken)
+    if (!/^[A-Za-z0-9_-]{10,128}$/.test(fileId)) return false
+    const [records, applicants] = await Promise.all([
+      ctx.db.query('allinfo').collect(),
+      ctx.db.query('applicants').collect(),
+    ])
+    const urls = [
+      ...records.map(record => record.frontIdUrl),
+      ...applicants.flatMap(applicant => [applicant.psaFileUrl, applicant.schoolIdFileUrl, applicant.corFileUrl, applicant.pwdIdFileUrl, applicant.fourPsFileUrl]),
+    ]
+    return urls.some(value => {
+      const match = String(value ?? '').match(/\/file\/d\/([^/?#]+)/i)
+      return match?.[1] === fileId
+    })
+  },
+})
+
 async function findRecoveryAccount(ctx, args) {
   const email = args.email?.trim().toLowerCase() ?? ''
   const schoolId = args.schoolId?.trim() ?? ''
@@ -182,6 +233,18 @@ export const login = mutation({
         message: 'Email or School ID and password are required.',
       }
     }
+    if (email && (email.length > 254 || !/^\S+@\S+\.\S{2,}$/.test(email))) {
+      return { success: false, message: 'Enter a valid registered email address.' }
+    }
+    if (schoolId && !/^[A-Za-z0-9-]{4,30}$/.test(schoolId)) {
+      return { success: false, message: 'Enter a valid School ID.' }
+    }
+    if (password.length > 256) return { success: false, message: 'Password is too long.' }
+
+    const throttleKey = await loginThrottleKey(email ? `email:${email}` : `school:${schoolId.toLowerCase()}`)
+    if (await isLoginThrottled(ctx, throttleKey)) {
+      return { success: false, message: 'Too many unsuccessful sign-in attempts. Please wait 15 minutes and try again.' }
+    }
 
     const admin = email
       ? await ctx.db
@@ -200,6 +263,7 @@ export const login = mutation({
         .first()
 
       if (!eligibleStudent) {
+        await recordFailedLogin(ctx, throttleKey)
         return {
           success: false,
           code: 'STUDENT_ID_NOT_ELIGIBLE',
@@ -207,6 +271,7 @@ export const login = mutation({
         }
       }
 
+      await recordFailedLogin(ctx, throttleKey)
       return {
         success: false,
         code: 'STUDENT_ACCOUNT_NOT_REGISTERED',
@@ -214,12 +279,29 @@ export const login = mutation({
       }
     }
 
-    if (!admin || admin.password !== password || admin.status !== 'active') {
+    if (admin?.role === 'admin' && admin.email === 'admin@ibacmi.edu.ph' && !admin.password.startsWith('pbkdf2-sha256-v1$')) {
+      await ctx.db.patch(admin._id, { status: 'disabled', updatedAt: Date.now() })
+      await recordFailedLogin(ctx, throttleKey)
+      return {
+        success: false,
+        message: 'This administrator account must be securely reset before it can be used. Contact the system administrator.',
+      }
+    }
+
+    const passwordCheck = admin ? await verifyPassword(password, admin.password) : { matches: false }
+    if (!admin || !passwordCheck.matches || admin.status !== 'active') {
+      if (admin) await recordFailedLogin(ctx, throttleKey)
       return {
         success: false,
         message: 'Invalid email or School ID and password. Please check your details and try again.',
       }
     }
+
+    if (passwordCheck.needsUpgrade) {
+      await ctx.db.patch(admin._id, { password: await hashPassword(password), updatedAt: Date.now() })
+    }
+    const throttleEntry = await ctx.db.query('loginThrottles').withIndex('by_key', q => q.eq('key', throttleKey)).first()
+    if (throttleEntry) await ctx.db.delete(throttleEntry._id)
 
     const sessionToken = `${crypto.randomUUID()}${crypto.randomUUID()}`
     const now = Date.now()
@@ -228,7 +310,7 @@ export const login = mutation({
       adminId: admin._id,
       role: admin.role,
       createdAt: now,
-      expiresAt: now + 30 * 24 * 60 * 60 * 1000,
+      expiresAt: now + (admin.role === 'admin' ? 8 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000),
     })
 
     return {
@@ -266,6 +348,10 @@ export const register = mutation({
         success: false,
         message: 'Email, School ID, phone number, and password are required.',
       }
+    }
+
+    if (!/^\S+@\S+\.\S{2,}$/.test(email) || email.length > 254 || !/^[A-Za-z0-9-]{4,30}$/.test(schoolId) || password.length > 256) {
+      return { success: false, message: 'Check the email, School ID, and password length.' }
     }
 
     if (!isValidPhoneNumber(phoneNumber)) {
@@ -311,7 +397,7 @@ export const register = mutation({
       email,
       schoolId,
       phoneNumber,
-      password,
+      password: await hashPassword(password),
       name: email.split('@')[0] || schoolId,
       role: 'student',
       status: 'active',
@@ -356,7 +442,7 @@ export const register = mutation({
   },
 })
 
-export const requestPasswordResetOtp = mutation({
+export const preparePasswordResetOtp = internalMutation({
   args: {
     email: v.optional(v.string()),
     schoolId: v.optional(v.string()),
@@ -365,57 +451,86 @@ export const requestPasswordResetOtp = mutation({
   handler: async (ctx, args) => {
     const phoneNumber = normalizePhoneNumber(args.phoneNumber)
 
-    if (!phoneNumber) {
-      return {
-        success: false,
-        message: 'Phone number is required.',
-      }
+    if (args.email && args.email.length > 254 || args.schoolId && !/^[A-Za-z0-9-]{4,30}$/.test(args.schoolId.trim()) || args.phoneNumber.length > 20) {
+      return { matched: false }
     }
 
-    if (!isValidPhoneNumber(phoneNumber)) {
-      return {
-        success: false,
-        message: 'Please enter a valid phone number. Example: 09123456789 or +639123456789.',
-      }
-    }
+    if (!phoneNumber || !isValidPhoneNumber(phoneNumber)) return { matched: false }
 
     const { admin, error } = await findRecoveryAccount(ctx, args)
 
-    if (error) {
-      return {
-        success: false,
-        message: error,
-      }
-    }
+    if (error || !admin || admin.status !== 'active') return { matched: false }
+    if (!admin.phoneNumber || normalizePhoneNumber(admin.phoneNumber) !== phoneNumber) return { matched: false }
 
-    if (!admin || admin.status !== 'active') {
-      return {
-        success: false,
-        message: 'No active account found for the provided information.',
-      }
+    const now = Date.now()
+    if (admin.resetPasswordOtpLastSentAt && now - admin.resetPasswordOtpLastSentAt < 60000) {
+      return { matched: false, rateLimited: true }
     }
-
-    if (!admin.phoneNumber || normalizePhoneNumber(admin.phoneNumber) !== phoneNumber) {
-      return {
-        success: false,
-        message: 'Phone number does not match the registered account.',
-      }
-    }
+    const withinHourlyWindow = admin.resetPasswordOtpWindowStartedAt && now - admin.resetPasswordOtpWindowStartedAt < 60 * 60 * 1000
+    if (withinHourlyWindow && (admin.resetPasswordOtpRequests ?? 0) >= 5) return { matched: false, rateLimited: true }
+    const resetRequests = withinHourlyWindow ? (admin.resetPasswordOtpRequests ?? 0) + 1 : 1
 
     const otp = generateOtp()
-    const expiresAt = Date.now() + 10 * 60 * 1000
+    const expiresAt = now + 10 * 60 * 1000
 
     await ctx.db.patch(admin._id, {
-      resetPasswordOtp: otp,
+      resetPasswordOtp: undefined,
+      resetPasswordOtpHash: await hashOtp(otp),
       resetPasswordOtpExpiresAt: expiresAt,
-      updatedAt: Date.now(),
+      resetPasswordOtpLastSentAt: now,
+      resetPasswordOtpWindowStartedAt: withinHourlyWindow ? admin.resetPasswordOtpWindowStartedAt : now,
+      resetPasswordOtpRequests: resetRequests,
+      resetPasswordOtpAttempts: 0,
+      updatedAt: now,
     })
 
-    return {
-      success: true,
-      otp,
-      message: `Your OTP is ${otp}. It will expire in 10 minutes.`,
+    return { matched: true, adminId: admin._id, phoneNumber, otp }
+  },
+})
+
+export const clearPasswordResetOtp = internalMutation({
+  args: { adminId: v.id('admins') },
+  handler: async (ctx, { adminId }) => {
+    const admin = await ctx.db.get(adminId)
+    if (admin) await ctx.db.patch(adminId, { resetPasswordOtp: undefined, resetPasswordOtpHash: undefined, resetPasswordOtpExpiresAt: undefined })
+  },
+})
+
+export const requestPasswordResetOtp = action({
+  args: {
+    email: v.optional(v.string()),
+    schoolId: v.optional(v.string()),
+    phoneNumber: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const deliveryUrl = globalThis.process?.env.OTP_DELIVERY_URL
+    const deliverySecret = globalThis.process?.env.OTP_DELIVERY_SECRET
+    let parsedUrl
+    try { parsedUrl = new URL(deliveryUrl) } catch { parsedUrl = null }
+    if (!parsedUrl || parsedUrl.protocol !== 'https:' || !deliverySecret) {
+      return { success: false, message: 'Password recovery is temporarily unavailable. Please contact the IBACMI Scholarship Office.' }
     }
+
+    const prepared = await ctx.runMutation(internal.adminAuth.preparePasswordResetOtp, args)
+    if (prepared.matched) {
+      try {
+        const response = await fetch(parsedUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deliverySecret}` },
+          body: JSON.stringify({
+            to: prepared.phoneNumber,
+            message: `Your IBACMI Scholarship Office password reset code is ${prepared.otp}. It expires in 10 minutes.`,
+          }),
+          signal: AbortSignal.timeout(8000),
+        })
+        if (!response.ok) throw new Error('OTP delivery failed.')
+      } catch {
+        await ctx.runMutation(internal.adminAuth.clearPasswordResetOtp, { adminId: prepared.adminId })
+        return { success: false, message: 'Unable to deliver the verification code right now. Please contact the IBACMI Scholarship Office.' }
+      }
+    }
+
+    return { success: true, message: 'If the account details match, a verification code has been sent to the registered phone number. It expires in 10 minutes.' }
   },
 })
 
@@ -432,7 +547,7 @@ export const changePasswordWithOtp = mutation({
     const otp = args.otp.trim()
     const newPassword = args.newPassword
 
-    if (!phoneNumber || !otp || !newPassword) {
+    if (!phoneNumber || !/^\d{6}$/.test(otp) || !newPassword || newPassword.length > 256) {
       return {
         success: false,
         message: 'Phone number, OTP, and new password are required.',
@@ -476,24 +591,31 @@ export const changePasswordWithOtp = mutation({
       }
     }
 
-    if (!admin.resetPasswordOtp || admin.resetPasswordOtp !== otp) {
-      return {
-        success: false,
-        message: 'Invalid OTP code.',
-      }
+    if ((admin.resetPasswordOtpAttempts ?? 0) >= 5 || !admin.resetPasswordOtpExpiresAt || admin.resetPasswordOtpExpiresAt < Date.now()) {
+      return { success: false, message: 'Verification code is invalid or expired. Please request a new code.' }
     }
 
-    if (!admin.resetPasswordOtpExpiresAt || admin.resetPasswordOtpExpiresAt < Date.now()) {
-      return {
-        success: false,
-        message: 'OTP code has expired. Please request a new OTP.',
-      }
+    const otpMatches = admin.resetPasswordOtpHash
+      ? await hashOtp(otp) === admin.resetPasswordOtpHash
+      : admin.resetPasswordOtp === otp
+    if (!otpMatches) {
+      const attempts = (admin.resetPasswordOtpAttempts ?? 0) + 1
+      await ctx.db.patch(admin._id, {
+        resetPasswordOtpAttempts: attempts,
+        ...(attempts >= 5 ? { resetPasswordOtpHash: undefined, resetPasswordOtp: undefined, resetPasswordOtpExpiresAt: undefined } : {}),
+      })
+      return { success: false, message: 'Verification code is invalid or expired. Please request a new code.' }
     }
 
     await ctx.db.patch(admin._id, {
-      password: newPassword,
+      password: await hashPassword(newPassword),
       resetPasswordOtp: undefined,
+      resetPasswordOtpHash: undefined,
       resetPasswordOtpExpiresAt: undefined,
+      resetPasswordOtpLastSentAt: undefined,
+      resetPasswordOtpWindowStartedAt: undefined,
+      resetPasswordOtpRequests: undefined,
+      resetPasswordOtpAttempts: undefined,
       updatedAt: Date.now(),
     })
 
@@ -723,48 +845,6 @@ export const updateStudentFacebookProfile = mutation({
         role: admin.role,
       },
       message: 'Facebook profile link updated successfully.',
-    }
-  },
-})
-
-export const seedDefaultAdmin = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const defaultAdmin = {
-      email: 'admin@ibacmi.edu.ph',
-      schoolId: 'ADMIN-001',
-      password: 'admin123',
-      name: 'IBACMI Administrator',
-      role: 'admin',
-      status: 'active',
-    }
-
-    const existingAdmin = await ctx.db
-      .query('admins')
-      .withIndex('by_email', (queryBuilder) => queryBuilder.eq('email', defaultAdmin.email))
-      .first()
-
-    if (existingAdmin) {
-      await ctx.db.patch(existingAdmin._id, defaultAdmin)
-
-      return {
-        created: false,
-        updated: true,
-        email: defaultAdmin.email,
-        password: defaultAdmin.password,
-      }
-    }
-
-    await ctx.db.insert('admins', {
-      ...defaultAdmin,
-      createdAt: Date.now(),
-    })
-
-    return {
-      created: true,
-      updated: false,
-      email: defaultAdmin.email,
-      password: defaultAdmin.password,
     }
   },
 })

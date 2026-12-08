@@ -1,4 +1,4 @@
-import { internal } from './_generated/api'
+import { api, internal } from './_generated/api'
 import { action, internalMutation, internalQuery, mutation, query } from './_generated/server'
 import { v } from 'convex/values'
 import { archiveRecord } from './archiveHelpers'
@@ -16,6 +16,10 @@ const PORTAL_SETTINGS_KEY = 'unifast-applicants'
 const APPLICANT_PDF_MAX_SIZE = 10 * 1024 * 1024
 const TES_PROGRAM_OPTIONS = DEGREE_PROGRAMS
 const TES_PROGRAMS = new Set(TES_PROGRAM_OPTIONS)
+const hasUnsupportedControl = value => typeof value === 'string' && [...value].some(character => {
+  const code = character.codePointAt(0)
+  return (code < 32 && code !== 9 && code !== 10 && code !== 13) || code === 127
+})
 
 async function requireAdminSession(ctx, token) {
   if (!token || token.length > 100) throw new Error('Please sign in again to continue.')
@@ -621,8 +625,7 @@ export const migrateFilesToGoogleDrive = action({
   },
 })
 
-export const create = mutation({
-  args: {
+const applicantSubmissionArgs = {
     studentId: v.string(),
     lastName: v.string(),
     firstName: v.string(),
@@ -671,7 +674,27 @@ export const create = mutation({
     pwdIdFileName: v.optional(v.string()),
     fourPsFileStorageId: v.optional(v.id('_storage')),
     fourPsFileName: v.optional(v.string()),
-  },
+}
+
+async function validateUploadedPdf(ctx, storageId, required) {
+  if (!storageId) {
+    if (required) throw new Error('PSA Birth Certificate and School ID PDF are required.')
+    return
+  }
+  const file = await ctx.storage.get(storageId)
+  if (!file || file.size < 1 || file.size > APPLICANT_PDF_MAX_SIZE || file.type !== 'application/pdf') {
+    throw new Error('Each uploaded document must be a valid PDF no larger than 10 MB.')
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const header = new TextDecoder().decode(bytes.subarray(0, 5))
+  const tail = new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 2048)))
+  if (header !== '%PDF-' || !tail.includes('%%EOF')) {
+    throw new Error('One of the uploaded files is not a valid PDF document.')
+  }
+}
+
+export const createValidated = internalMutation({
+  args: applicantSubmissionArgs,
   handler: async (ctx, args) => {
     const applicant = {
       ...trimApplicant({ ...args, extensionName: args.extensionName ?? '', middleName: args.middleName ?? '', fatherLastName: args.fatherLastName ?? '', fatherFirstName: args.fatherFirstName ?? '', fatherMiddleName: args.fatherMiddleName ?? '', motherLastName: args.motherLastName ?? '', motherFirstName: args.motherFirstName ?? '', motherMiddleName: args.motherMiddleName ?? '', zipCode: args.zipCode ?? '', pwdId: args.pwdId ?? '', corFileName: args.corFileName ?? '', pwdIdFileName: args.pwdIdFileName ?? '', fourPsFileName: args.fourPsFileName ?? '' }),
@@ -683,6 +706,20 @@ export const create = mutation({
       sexCode: args.sexCode, yearLevelCode: args.yearLevelCode,
       psaFileName: String(args.psaFileName ?? '').trim(), schoolIdFileName: String(args.schoolIdFileName ?? '').trim(), corFileName: String(args.corFileName ?? '').trim(),
       pwdIdFileName: String(args.pwdIdFileName ?? '').trim(), fourPsFileName: String(args.fourPsFileName ?? '').trim(),
+    }
+    const boundedLengths = {
+      studentId: 30, lastName: 120, firstName: 120, extensionName: 30, middleName: 120,
+      gender: 30, birthDate: 10, course: 120, year: 30, address: 300, zipCode: 20,
+      mobileNumber: 20, emailAddress: 254, lrn: 12, philSysIdNumber: 40, fourPsIdNumber: 60,
+      pwdId: 60, disabilityType: 200, indigenousGroup: 120, streetBarangay: 200,
+      cityMunicipality: 120, province: 120, region: 120, psaFileName: 160,
+      schoolIdFileName: 160, corFileName: 160, pwdIdFileName: 160, fourPsFileName: 160,
+      fatherLastName: 120, fatherFirstName: 120, fatherMiddleName: 120,
+      motherLastName: 120, motherFirstName: 120, motherMiddleName: 120,
+    }
+    if (Object.entries(boundedLengths).some(([field, max]) => String(applicant[field] ?? '').length > max) ||
+      Object.values(applicant).some(hasUnsupportedControl)) {
+      return { success: false, message: 'Some application fields are too long or contain unsupported characters. Review the form and try again.' }
     }
     const portalSettings = await getPortalSettings(ctx)
     const applicationYear = portalSettings?.applicationYear ?? String(new Date().getFullYear())
@@ -830,5 +867,21 @@ export const create = mutation({
       applicantId,
       message: 'Applicant information submitted successfully.',
     }
+  },
+})
+
+export const create = action({
+  args: applicantSubmissionArgs,
+  handler: async (ctx, args) => {
+    const portalSettings = await ctx.runQuery(api.applicantPortal.get)
+    if (!portalSettings?.isReceivingApplicants) return { success: false, message: 'The UNIFAST portal is closed for applicants right now.' }
+    await Promise.all([
+      validateUploadedPdf(ctx, args.psaFileStorageId, true),
+      validateUploadedPdf(ctx, args.schoolIdFileStorageId, true),
+      validateUploadedPdf(ctx, args.corFileStorageId, false),
+      validateUploadedPdf(ctx, args.pwdIdFileStorageId, false),
+      validateUploadedPdf(ctx, args.fourPsFileStorageId, false),
+    ])
+    return await ctx.runMutation(internal.applicants.createValidated, args)
   },
 })

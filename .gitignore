@@ -13,7 +13,11 @@ backups/form2-list-*/
 dist
 dist-ssr
 .env
+.env.*
+!.env.example
 *.local
+*.pem
+.vercel
 
 # Editor directories and files
 .vscode/*

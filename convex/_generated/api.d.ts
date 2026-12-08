@@ -28,6 +28,7 @@ import type * as form2 from "../form2.js";
 import type * as http from "../http.js";
 import type * as noIdList from "../noIdList.js";
 import type * as noIdRules from "../noIdRules.js";
+import type * as passwords from "../passwords.js";
 import type * as quickActions from "../quickActions.js";
 import type * as studentAccountRules from "../studentAccountRules.js";
 import type * as studentProfile from "../studentProfile.js";
@@ -67,6 +68,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   noIdList: typeof noIdList;
   noIdRules: typeof noIdRules;
+  passwords: typeof passwords;
   quickActions: typeof quickActions;
   studentAccountRules: typeof studentAccountRules;
   studentProfile: typeof studentProfile;

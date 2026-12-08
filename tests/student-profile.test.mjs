@@ -22,9 +22,9 @@ test('profile queries and saves require an active, unexpired student session', a
 test('existing login and new registration issue sessions that can complete the profile', async () => {
   for (const mode of ['existing', 'new']) {
     const data = studentFixture()
-    data.account.password = 'test-password'
+    data.account.password = 'TestPassword1!'
     if (mode === 'new') data.tables.admins = data.tables.admins.filter(a => a.role !== 'student')
-    const credentials = { schoolId: 'TEST-0001', password: 'test-password' }
+    const credentials = { schoolId: 'TEST-0001', password: 'TestPassword1!' }
     const login = mode === 'existing' ? await authHandlers.login.handler(data.ctx, credentials) : await authHandlers.register.handler(data.ctx, { ...credentials, email: 'new@example.invalid', phoneNumber: '09123456789' })
     assert.equal(login.success, true)
     const records = await uploadHandlers.listByStudentId.handler(data.ctx, { sessionToken: login.admin.sessionToken, studentId: credentials.schoolId })

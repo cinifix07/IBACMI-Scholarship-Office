@@ -1,5 +1,5 @@
 import { httpRouter } from 'convex/server'
-import { api } from './_generated/api'
+import { api, internal } from './_generated/api'
 import { httpAction } from './_generated/server'
 import { documentationOptions,readDocumentation,uploadDocumentation } from './documentationHttp'
 
@@ -97,14 +97,25 @@ http.route({
 http.route({
   method: 'GET',
   path: '/google-drive/file',
-  handler: httpAction(async (_ctx, request) => {
+  handler: httpAction(async (ctx, request) => {
     const appsScriptUrl = globalThis.process?.env.GOOGLE_DRIVE_UPLOAD_URL
     const uploadSecret = globalThis.process?.env.GOOGLE_DRIVE_UPLOAD_SECRET
     const fileUrl = new URL(request.url).searchParams.get('url')
     const fileId = fileUrl?.match(/\/file\/d\/([^/?#]+)/i)?.[1]
+    const sessionToken = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim()
 
-    if (!appsScriptUrl || !uploadSecret || !fileId) {
-      return jsonResponse({ message: 'A valid Google Drive file URL is required.' }, 400)
+    if (!sessionToken || sessionToken.length > 100 || !fileId) {
+      return jsonResponse({ message: 'Sign in as an administrator to download this file.' }, 401)
+    }
+    try {
+      const authorized = await ctx.runQuery(internal.adminAuth.authorizeDriveFileDownload, { sessionToken, fileId })
+      if (!authorized) return jsonResponse({ message: 'This file is not available for download.' }, 404)
+    } catch {
+      return jsonResponse({ message: 'Sign in as an administrator to download this file.' }, 401)
+    }
+
+    if (!appsScriptUrl || !uploadSecret) {
+      return jsonResponse({ message: 'File download is not configured.' }, 503)
     }
 
     try {
@@ -122,8 +133,10 @@ http.route({
 
       return new Response(base64ToBytes(googleResult.fileBase64), {
         headers: {
-          ...corsHeaders(googleResult.contentType || 'application/pdf'),
+          ...corsHeaders(['application/pdf', 'image/png', 'image/jpeg'].includes(googleResult.contentType) ? googleResult.contentType : 'application/octet-stream'),
           'Cache-Control': 'private, max-age=60',
+          'Content-Disposition': 'attachment',
+          'X-Content-Type-Options': 'nosniff',
         },
         status: 200,
       })
@@ -232,6 +245,12 @@ const googleDriveUpload = httpAction(async (ctx, request) => {
 
   if (fileBytes.length > maxPdfSize) {
     return jsonResponse({ message: 'Each PDF must be 5MB or smaller.' }, 413)
+  }
+
+  const pdfHeader = new TextDecoder().decode(fileBytes.subarray(0, 5))
+  const pdfTail = new TextDecoder().decode(fileBytes.subarray(Math.max(0, fileBytes.length - 2048)))
+  if (pdfHeader !== '%PDF-' || !pdfTail.includes('%%EOF')) {
+    return jsonResponse({ message: 'The selected file is not a valid PDF document.' }, 400)
   }
 
   const originalBaseName = sanitizeFilePart(

@@ -1,6 +1,7 @@
 import { internal } from './_generated/api'
 import { action, internalMutation, internalQuery, mutation, query } from './_generated/server'
 import { v } from 'convex/values'
+import { requireAdmin } from './billing'
 
 const restorableTables = new Set([
   'activityLogs',
@@ -12,15 +13,17 @@ const restorableTables = new Set([
 ])
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { sessionToken: v.string() },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
     return await ctx.db.query('archive').withIndex('by_deletedAt').order('desc').collect()
   },
 })
 
 export const restore = mutation({
-  args: { id: v.id('archive') },
+  args: { id: v.id('archive'), sessionToken: v.string() },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
     const archived = await ctx.db.get(args.id)
     if (!archived) throw new Error('This archive entry no longer exists.')
     if (!restorableTables.has(archived.sourceTable)) {
@@ -83,8 +86,9 @@ export const restore = mutation({
 })
 
 export const getById = internalQuery({
-  args: { id: v.id('archive') },
+  args: { id: v.id('archive'), sessionToken: v.string() },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
     return await ctx.db.get(args.id)
   },
 })
@@ -137,9 +141,9 @@ async function deleteDriveFiles(appsScriptUrl, uploadSecret, destination, fileId
 }
 
 export const remove = action({
-  args: { id: v.id('archive') },
+  args: { id: v.id('archive'), sessionToken: v.string() },
   handler: async (ctx, args) => {
-    const archived = await ctx.runQuery(internal.archive.getById, { id: args.id })
+    const archived = await ctx.runQuery(internal.archive.getById, args)
     if (!archived) throw new Error('This archive entry no longer exists.')
 
     const driveGroups = []

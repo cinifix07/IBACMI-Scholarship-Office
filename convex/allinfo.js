@@ -4,6 +4,7 @@ import { v } from 'convex/values'
 import { archiveFields, archiveRecord } from './archiveHelpers'
 import { requireStudentOwnership, requireSchoolIdUpload } from './studentProfileAuth'
 import { latestRecordPerStudent } from './allinfoSearchRules'
+import { requireAdmin } from './billing'
 
 async function logActivity(ctx, log) {
   await ctx.db.insert('activityLogs', {
@@ -15,9 +16,11 @@ async function logActivity(ctx, log) {
 
 export const list = query({
   args: {
+    sessionToken: v.string(),
     refreshVersion: v.optional(v.number()),
   },
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
     const records = await ctx.db.query('allinfo').collect()
 
     return records
@@ -93,7 +96,7 @@ export const searchPublic = query({
   },
   handler: async (ctx, args) => {
     const searchValue = args.searchValue.trim()
-    if (!searchValue) return []
+    if (!searchValue || searchValue.length > 120) return []
 
     const upperSearchValue = searchValue.toLocaleUpperCase()
     const nameTokens = upperSearchValue.split(/\s+/).filter(Boolean).slice(0, 5)
@@ -123,7 +126,20 @@ export const searchPublic = query({
       uniqueRecords.set(String(record._id), record)
     }
 
-    return latestRecordPerStudent([...uniqueRecords.values()])
+    return latestRecordPerStudent([...uniqueRecords.values()]).map((record) => ({
+      _id: record._id,
+      no: record.no,
+      tesAwardNumber: record.tesAwardNumber,
+      studentId: record.studentId,
+      lastName: record.lastName,
+      firstName: record.firstName,
+      middleName: record.middleName,
+      middleInitial: record.middleInitial,
+      batchId: record.batchId,
+      status: record.status,
+      semester: record.semester,
+      schoolYear: record.schoolYear,
+    }))
   },
 })
 
@@ -705,6 +721,7 @@ export const deleteSchoolIdFilesByBatch = action({
 
 export const bulkCreate = mutation({
   args: {
+    sessionToken: v.string(),
     records: v.array(
       v.object({
         no: v.string(),
@@ -722,6 +739,8 @@ export const bulkCreate = mutation({
   },
 
   handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
+    if (args.records.length > 10000) throw new Error('Upload no more than 10,000 grantee records at a time.')
     for (const record of args.records) {
       await ctx.db.insert('allinfo', {
         no: record.no,
@@ -755,6 +774,7 @@ export const bulkCreate = mutation({
 
 export const update = mutation({
   args: {
+    sessionToken: v.string(),
     id: v.id('allinfo'),
     no: v.string(),
     tesAwardNumber: v.string(),
@@ -768,6 +788,7 @@ export const update = mutation({
     schoolYear: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
     const existingRecord = await ctx.db.get(args.id)
     const nextRecord = {
       no: args.no.trim(),
@@ -809,9 +830,12 @@ export const update = mutation({
 
 export const deleteMany = mutation({
   args: {
+    sessionToken: v.string(),
     ids: v.array(v.id('allinfo')),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.sessionToken)
+    if (args.ids.length > 500) throw new Error('Delete no more than 500 grantee records at a time.')
     const recordsToDelete = await Promise.all(args.ids.map((id) => ctx.db.get(id)))
 
     for (const record of recordsToDelete) {
